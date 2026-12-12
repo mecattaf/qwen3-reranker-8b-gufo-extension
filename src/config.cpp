@@ -55,11 +55,12 @@ bool ReadModelConfig(const std::string& dir, ModelConfig* cfg,
 
 bool SupportedShape(const ModelConfig& c, std::string* why) {
   const bool ok =
-      c.layers == 28 && c.hidden == 1024 && c.heads == 16 && c.kv_heads == 8 &&
-      c.head_dim == 128 && c.inter == 3072 && c.tied &&
-      c.vocab > 9693;  // the yes/no token rows (9693, 2152) must exist
+      c.layers == 36 && c.hidden == 4096 && c.heads == 32 && c.kv_heads == 8 &&
+      c.head_dim == 128 && c.inter == 12288 && c.vocab == 151669 &&
+      !c.tied;  // lm_head.weight is a separate tensor; its rows 9693 and 2152
+                // are the yes/no readout
   if (!ok && why)
-    *why = "unsupported model shape (this build runs Qwen3-Reranker-0.6B only)";
+    *why = "unsupported model shape (this build runs Qwen3-Reranker-8B only)";
   return ok;
 }
 

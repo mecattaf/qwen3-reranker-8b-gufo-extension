@@ -17,7 +17,7 @@
         "safetensors:qwen3_reranker_8b"
       ],
       "model_ids": [
-        "qwen3-reranker-0.6b"
+        "qwen3-reranker-8b"
       ],
       "target": "gufo_qwen3_reranker_8b_hip",
       "entry": "qwen3_reranker_8b_provider_register"
@@ -26,10 +26,10 @@
   "options": [],
   "models": [
     {
-      "id": "qwen3-reranker-0.6b",
+      "id": "qwen3-reranker-8b",
       "provider": "qwen3-reranker-8b",
       "license": "apache-2.0",
-      "description": "Qwen3-Reranker-0.6B, official BF16 safetensors",
+      "description": "Qwen3-Reranker-8B, official BF16 safetensors",
       "components": [
         {
           "role": "weights",
@@ -37,18 +37,24 @@
           "install": "required",
           "entry": ".",
           "source": {
-            "hf": "Qwen/Qwen3-Reranker-0.6B",
-            "revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473"
+            "hf": "Qwen/Qwen3-Reranker-8B",
+            "revision": "77d193c791ed757ca307ee72715aa132723da912"
           },
           "include": [
             "config.json",
-            "model.safetensors",
+            "model.safetensors.index.json",
+            "model-00001-of-00005.safetensors",
+            "model-00002-of-00005.safetensors",
+            "model-00003-of-00005.safetensors",
+            "model-00004-of-00005.safetensors",
+            "model-00005-of-00005.safetensors",
             "tokenizer.json",
             "tokenizer_config.json",
             "vocab.json",
             "merges.txt",
             "chat_template.jinja",
-            "generation_config.json"
+            "generation_config.json",
+            "1_LogitScore/config.json"
           ]
         }
       ]
@@ -109,7 +115,7 @@
     ]
   },
   "docs": {
-    "title": "Qwen3-Reranker 0.6B",
+    "title": "Qwen3-Reranker 8B",
     "inputs": "BF16 safetensors; query and text documents to relevance scores",
     "guide": "docs/qwen3-reranker-8b.md"
   },
@@ -122,6 +128,11 @@
     {
       "target": "qwen3_reranker_8b_prompt_test",
       "ctest": "qwen3_reranker_8b\\.prompt",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_config_test",
+      "ctest": "qwen3_reranker_8b\\.config",
       "check_pr": true
     }
   ],

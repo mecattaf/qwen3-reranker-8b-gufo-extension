@@ -64,6 +64,7 @@ function(_qwen3_reranker_8b_cpu_test name source label)
 endfunction()
 
 _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_probe_test tests/probe_test.cpp probe)
+_qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_config_test tests/config_test.cpp config)
 _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_prompt_test tests/prompt_test.cpp prompt)
 
 # GPU test of the accuracy and exactness guarantees (needs the model in

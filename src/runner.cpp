@@ -222,7 +222,7 @@ public:
     return RerankStatus::kOk;
   }
 
-  std::string ModelId() const override { return "qwen3-reranker-0.6b"; }
+  std::string ModelId() const override { return "qwen3-reranker-8b"; }
 
   bool device_lost() const noexcept override { return lost_.load(); }
 
