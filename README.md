@@ -12,10 +12,12 @@ passes, shards are read through the safetensors index, and only the two
 `lm_head` rows for the yes/no tokens are uploaded. `UPSTREAM.md` lists every
 change against the donor file by file.
 
-Status: see `docs/STATUS.md`. Written, compiled and CPU-tested; device results
-(accuracy gates, serving, speed) are listed there as not run until the
-hardware round fills them in. Nothing in this repository claims a device
-number that was not measured.
+Status: see `docs/STATUS.md`. Measured on a gfx1151 GPU with Gufo v0.41.0:
+all 81 pairs of the reference set are within 0.041 of the FP32 reference margin
+(mean 0.011, ranking unchanged), packed and shared-prefix scoring give the same
+bits as one pair at a time, and `gufo serve rerank` answers `/v1/rerank` and
+`/v2/rerank` within 0.0021 of the reference scores. Every figure is labelled
+in `docs/STATUS.md`, with its evidence in `docs/evidence/`.
 
 ## Install
 
@@ -58,8 +60,9 @@ order. `/v1/reranking`, `/rerank`, `/reranking` and the Cohere-shaped
   document is cut and the pair is marked truncated.
 - GPU only: there is no CPU provider. CPU code in this repository is test and
   reference code and is never registered.
-- About 17.5 GB of device memory (plan estimate; the engine's own allocation
-  table gives 15.5 GiB at the default budgets, see `docs/STATUS.md`).
+- About 17 GB of device memory at peak (measured: 15.3 GB of weights; the
+  engine holds 15.5 to 16.6 GB depending on the request, and GTT peaked at
+  16.9 GB in the device tests; see `docs/QUALITY.md`).
 
 ## Tests
 

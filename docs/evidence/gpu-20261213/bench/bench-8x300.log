@@ -1,0 +1,6 @@
+loaded in 8.75 s, weight bytes 14.262 GiB
+LOAD sec=8.75 weight_bytes=15313946880
+RESULT rep=0 pairs=8 tokens=2406 sec=1.5725 tok_s=1530 device_bytes=15497901652
+RESULT rep=1 pairs=8 tokens=2406 sec=1.5754 tok_s=1527 device_bytes=15497901652
+RESULT rep=2 pairs=8 tokens=2406 sec=1.4369 tok_s=1674 device_bytes=15497901652
+bench 8x300 rc=0

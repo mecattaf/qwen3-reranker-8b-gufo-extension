@@ -54,8 +54,12 @@ optimisations to the same bits as one-pair-at-a-time scoring.
 
 By the engine's own allocation formulas: weights 14.262 GiB and scratch
 1.207 GiB at the default budgets (16,384 batch tokens, 32,768 key slots), 15.469
-GiB in all. Device figures and speed are measured by the hardware round and
-recorded in `docs/STATUS.md`; until then they are not run.
+GiB in all. Measured on gfx1151 (`docs/QUALITY.md`): the engine holds 15.50
+to 16.55 GB depending on the request, and the served process peaks at 16.04 GB
+of GTT. Eight pairs of about 300 tokens take about 1.5 s (about 1,600 tokens
+per second); 40 documents of a query (19,532 tokens) take about 9 s (about
+2,200 tokens per second). These were taken while other CPU jobs shared the
+machine.
 
 ## Limits
 

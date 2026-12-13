@@ -63,6 +63,7 @@ the kit output directory as `$1`. Common environment: `EXT=$EXT`,
 | G1, G1r, G2, load, memory | `tools/kit/rr8b-gpu-parity.sh` | none | `report-default.json`, `engine-default.log`, `compare-default.txt`; with `--safe`: `report-safe.json` |
 | G4 serve | `tools/kit/rr8b-gpu-serve.sh` | `M=$STORE`, `GUFO=<gufo binary>`, `PY=<python3>` | `serve-parity.json`, `ready.txt`, `gpu.txt` |
 | Speed | `tools/kit/rr8b-gpu-bench.sh` | none | `bench-8x300.json`, `bench-t00.json` |
+| Parity, serve and speed in one job | `tools/kit/rr8b-gpu-all.sh` | the union of the three above, `PY=<python3>` | the three steps' files under `parity/`, `serve/`, `bench/`, plus `phases.txt`; serve and speed run only if parity passes G1 or G1r |
 
 Notes: the serve step needs the module installed by step 4 into `$STORE`; the
 parity step needs `tests/goldens/r8b/ref_fp32.json` in the staged tree (it is

@@ -1,0 +1,7 @@
+loaded in 6.34 s, weight bytes 14.262 GiB
+shared prefix: 80 tokens
+LOAD sec=6.34 weight_bytes=15313946880
+RESULT rep=0 pairs=40 tokens=19532 sec=9.4940 tok_s=2057 device_bytes=16530419336
+RESULT rep=1 pairs=40 tokens=19532 sec=8.8999 tok_s=2195 device_bytes=16530419336
+RESULT rep=2 pairs=40 tokens=19532 sec=8.7242 tok_s=2239 device_bytes=16530419336
+bench t00 rc=0

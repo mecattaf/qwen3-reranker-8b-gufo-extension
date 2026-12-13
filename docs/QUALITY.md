@@ -1,7 +1,8 @@
 # Quality
 
 How the engine is held to the official model, and what has been measured.
-Every device figure below is "not run" until the hardware round fills it in.
+Device figures come from one GPU kit job on 2026-12-13 (gfx1151, Gufo v0.41.0);
+its outputs are in `docs/evidence/gpu-20261213/`.
 
 ## Reference
 
@@ -45,15 +46,19 @@ Applied by `qwen3_reranker_8b_engine_test --set r8b` (`--report` writes JSON).
 | G3, 81 pairs, 39,892 tokens | pass | cpu-tested |
 | Token ids and render for 447 in-tree 0.6B pairs | pass | cpu-tested |
 | CPU fp32 forward in the engine layout against the reference (q02-d7, q01-d2) | margin differences 9.9e-6 and 1.4e-6 | cpu-tested (test oracle, not shipped) |
-| G1: max, mean, p99, long pair, rank rules, tau | not run | |
-| G1r | not run | |
-| G2: packed, shared prefix, trim | not run | |
-| 0.6B regression (`engine06b_test`) | not run | |
-| G4: `/v1/rerank` and `/v2/rerank` scores and order | not run | |
-| Load seconds, device memory | not run | |
-| Throughput: 8 pairs of about 300 tokens | not run | |
-| Throughput: 40-document query (about 19.5k tokens) | not run | |
+| G1 on the GPU, 81 pairs, 39,892 tokens, default options | **pass**: abs(dmargin) mean 0.0109, median 0.0092, p99 0.0402, max 0.0402 (q03-d3, 717 tokens); long pair (1,072 tokens) 0.0083; abs(dP(yes)) max 0.0078; gap-rule violations 0; top-1 6 of 6 queries; top-5 and top-10 sets match; Kendall tau 1.0000 on the 40-document query | measured (`evidence/gpu-20261213/parity/`) |
+| G1r | pass (same figures); not needed, G1 passed | measured |
+| G2: 12 checks (packed against alone, reversed and shuffled order, request split at 1/5/8/15, microbatch budgets 1,300 and 4,000, key-slot budget 2,048, last-layer trim, shared prefix on 5 query sets, cancellation) | **pass**: identical bits; the optimisations stay on by default | measured (`evidence/gpu-20261213/parity/engine-default.log`) |
+| Same margins through `compare_ref.py`, all 6 queries | top-1 6 of 6, top-5 overlap 1.000, Kendall tau mean 0.9911, min 0.9556: one swapped pair, q02-d3 and q02-d9, 0.035 apart in FP32 (inside the 0.15 tie exemption) | measured (`evidence/gpu-20261213/parity/compare-default.txt`) |
+| 0.6B regression (`engine06b_test`) | not run (optional; G1 passed directly at 8B) | |
+| G4: `/v1/rerank` and `/v2/rerank`, query q00 with 8 documents (3,941 prompt tokens) | **pass** on both routes: max abs(score - sigmoid(ref margin)) 0.0021, mean 0.0005, same order; HTTP 200 in 2.19 s and 1.99 s | measured (`evidence/gpu-20261213/serve/`) |
+| Load seconds | 6.3 s and 8.8 s with the weights in the page cache (bench); 57.6 s for `gufo serve rerank` to ready; 185.2 s in the parity step, which read part of the weights from a network share | measured |
+| Device memory | weights 15,313,946,880 B (14.26 GiB, equal to the shape table); engine total 15.50 GB (8 short pairs) to 16.55 GB (81-pair set, default budgets); peak GTT over the whole job 16.93 GB from 0.02 GB idle; served: GTT 15.77 GB after load, 16.04 GB after the requests, server RSS 0.30 GB (peak 1.56 GB while loading) | measured |
+| Throughput: 8 pairs of about 300 tokens (2,406 tokens) | 1.44 to 1.57 s, 1,527 to 1,674 tokens per second (3 runs) | measured, under CPU load from other jobs |
+| Throughput: 40-document query t00 (19,532 tokens, shared prefix 80 tokens) | 8.72 to 9.49 s, 2,057 to 2,239 tokens per second (3 runs) | measured, under CPU load from other jobs |
+| Throughput: whole r8b set in the parity step (81 pairs, 39,892 tokens) | 22.9 s, 1,742 tokens per second | measured, under CPU load from other jobs |
 
 The CPU fp32 forward proves shards, untied head and the head split on the real
-weights; it says nothing about the HIP kernels, which only the device round
-can check.
+weights. The GPU rows above check the HIP kernels against the FP32 reference.
+Speed figures were taken while the machine also ran CPU-only jobs of other
+work (marked `overlap` in the evidence); a quiet machine may be faster.

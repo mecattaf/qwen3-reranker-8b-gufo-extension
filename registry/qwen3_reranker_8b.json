@@ -23,7 +23,7 @@
       "platforms": [
         "linux"
       ],
-      "notes": "DRAFT: revision and digest are left for the filer, and the notes are written from docs/STATUS.md after the device round. Written, compiled and CPU-tested; no device result is claimed here yet."
+      "notes": "DRAFT (the filer sets revision and digest). Measured on gfx1151 with Gufo v0.41.0: G1 passes on 81 reference pairs (39,892 tokens) against the FP32 transformers reference, abs(dmargin) max 0.0402, mean 0.0109, Kendall tau 1.0 on the 40-document query; packing, shared prefix and last-layer trim are bit-exact (G2); gufo serve rerank answers /v1/rerank and /v2/rerank within 0.0021 of sigmoid(reference margin). Device memory 15.5 to 16.6 GB (GTT peak 16.9 GB); 8 pairs of about 300 tokens in about 1.5 s, 40 documents (19,532 tokens) in about 9 s, measured under CPU load. Not run: serving by model id, versions other than 0.41.0."
     }
   ]
 }

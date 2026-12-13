@@ -1,0 +1,13 @@
+{
+"load_seconds": 8.755,
+"weight_bytes": 15313946880,
+"device_bytes": 15497901652,
+"pairs": 8,
+"tokens": 2406,
+"max_batch_tokens": 16384,
+"max_kv_slots": 32768,
+"last_layer_trim": true,
+"shared_prefix": 0,
+"layers": 0,
+"runs": [{"seconds": 1.5725, "tokens_per_second": 1530.0}, {"seconds": 1.5754, "tokens_per_second": 1527.3}, {"seconds": 1.4369, "tokens_per_second": 1674.4}]
+}
