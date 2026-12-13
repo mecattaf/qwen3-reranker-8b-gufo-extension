@@ -24,7 +24,8 @@ Files moved from `src/models/qwen3_reranker/` to this layout:
 | `models.lock.json` | not taken (0.6B); regenerated for the 8B files |
 
 Mechanical edits: C++ namespace `gufo::models::qwen3_reranker` to
-`qwen3_reranker_8b`; includes rooted at the repository (`"src/engine.hpp"`);
+`gufo::models::qwen3_reranker_8b` (kept under `gufo::` so the unqualified `json::` and
+`tokenization::` lookups of the donor still resolve); includes rooted at the repository (`"src/engine.hpp"`);
 entries `qwen3_reranker_8b_register` and `qwen3_reranker_8b_provider_register`;
 provider id `qwen3-reranker-8b`; generated constants header and symbol
 `qwen3_reranker_8b_constants.hpp` / `kProvider_qwen3_reranker_8b`; targets

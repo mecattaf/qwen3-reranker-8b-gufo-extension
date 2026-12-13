@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 
 // True when `model_root` is an official Qwen3-Reranker-8B checkpoint: config.json
 // names Qwen3ForCausalLM with the supported 8B shape, model.safetensors.index.json
@@ -21,4 +21,4 @@ bool ProbeQwen3Reranker(std::string_view model_root);
 // item.
 bool ResolveQwen3Reranker(std::string_view model_root, std::string* error);
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

@@ -15,7 +15,7 @@
 
 #include "src/hip/kernels.hpp"
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 namespace {
 
 // Row pitches (elements) of the bf16 GEMM operands: k + 64, which keeps
@@ -757,4 +757,4 @@ std::size_t Engine::DeviceBytes() const {
   return impl_->device_bytes;
 }
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

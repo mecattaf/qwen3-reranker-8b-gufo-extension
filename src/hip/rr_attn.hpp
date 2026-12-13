@@ -42,7 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
-namespace qwen3_reranker_8b::rra {
+namespace gufo::models::qwen3_reranker_8b::rra {
 using v16h = __attribute__((__vector_size__(16 * sizeof(_Float16)))) _Float16;
 using v8f = __attribute__((__vector_size__(8 * sizeof(float)))) float;
 struct Tile {
@@ -393,13 +393,13 @@ inline void LaunchAttnL(const float* q, const uint16_t* kf, const uint16_t* vf,
         q, q16, kf, vf, out, tiles_dev, ntiles, nkt, ldo);
 }
 
-}  // namespace qwen3_reranker_8b::rra
+}  // namespace gufo::models::qwen3_reranker_8b::rra
 
 // ---- host plan: sequences -> slot space, tile table, slot->row map
 // ------------------------------------------------------
 #include <algorithm>
 #include <vector>
-namespace qwen3_reranker_8b::rra {
+namespace gufo::models::qwen3_reranker_8b::rra {
 // One sequence of the packed batch. Query rows q_row0 .. q_row0+q_count-1 hold
 // positions first_pos .. first_pos+q_count-1. Key position p (0 .. total_len-1)
 // lives in packed K/V row pre_row0 + p when p < pre_len (the pair's own prefix
@@ -453,4 +453,4 @@ inline Plan BuildPlan(const std::vector<SeqSpec>& seqs,
       pl.q_row_slot[pl.tiles[t].q_begin + i] = (int32_t)(t * 16 + i);
   return pl;
 }
-}  // namespace qwen3_reranker_8b::rra
+}  // namespace gufo::models::qwen3_reranker_8b::rra

@@ -5,7 +5,7 @@
 #include <gufo/ext/families/qwen/text/tokenizer.hpp>
 #include <sstream>
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 namespace {
 
 using tokenization::ConcatControlText;
@@ -138,4 +138,4 @@ BuiltPrompt PromptBuilder::Build(std::string_view query,
   return out;
 }
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

@@ -5,7 +5,7 @@
 #include <gufo/ext/json.hpp>
 #include <sstream>
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 namespace {
 
 bool ReadFile(const std::string& path, std::string* out) {
@@ -64,4 +64,4 @@ bool SupportedShape(const ModelConfig& c, std::string* why) {
   return ok;
 }
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

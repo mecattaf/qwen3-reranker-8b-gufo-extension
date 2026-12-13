@@ -11,7 +11,7 @@ namespace {
 
 std::unique_ptr<gufo::ext::RerankRunner> Create(
     const gufo::ext::RerankRunnerOptions& options, std::string* error) {
-  return qwen3_reranker_8b::CreateRunner(options, error);
+  return gufo::models::qwen3_reranker_8b::CreateRunner(options, error);
 }
 
 }  // namespace
@@ -23,11 +23,11 @@ void qwen3_reranker_8b_provider_register(gufo::ext::Registry& registry) {
       .id = "qwen3-reranker-8b",
       .probe =
           [](std::string_view root) {
-            return qwen3_reranker_8b::ProbeQwen3Reranker(root);
+            return gufo::models::qwen3_reranker_8b::ProbeQwen3Reranker(root);
           },
       .resolve =
           [](std::string_view root, std::string* error) {
-            return qwen3_reranker_8b::ResolveQwen3Reranker(root,
+            return gufo::models::qwen3_reranker_8b::ResolveQwen3Reranker(root,
                                                                       error);
           },
       .create_with_options = &Create,

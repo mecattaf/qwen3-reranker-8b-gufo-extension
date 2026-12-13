@@ -6,7 +6,7 @@
 #include <hip/hip_runtime.h>
 
 #include <cstdint>
-namespace qwen3_reranker_8b::rrc {
+namespace gufo::models::qwen3_reranker_8b::rrc {
 __device__ __forceinline__ float Bf2F(uint16_t b) {
   return __uint_as_float(((uint32_t)b) << 16);
 }
@@ -40,4 +40,4 @@ __device__ __forceinline__ void NormRope(float (&x)[4], const uint16_t* nw,
   x[1] = fmaf(y[1], c1, -(y[3] * s1));
   x[3] = fmaf(y[3], c1, y[1] * s1);
 }
-}  // namespace qwen3_reranker_8b::rrc
+}  // namespace gufo::models::qwen3_reranker_8b::rrc

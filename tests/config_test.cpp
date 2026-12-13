@@ -10,7 +10,7 @@
 #include <fstream>
 #include <string>
 
-using namespace qwen3_reranker_8b;
+using namespace gufo::models::qwen3_reranker_8b;
 namespace fs = std::filesystem;
 
 namespace {

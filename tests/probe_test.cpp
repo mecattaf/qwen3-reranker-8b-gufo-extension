@@ -8,7 +8,7 @@
 #include <fstream>
 #include <string>
 
-using namespace qwen3_reranker_8b;
+using namespace gufo::models::qwen3_reranker_8b;
 
 namespace fs = std::filesystem;
 namespace {
@@ -177,6 +177,13 @@ int main() {
   Expect(!ResolveQwen3Reranker(bs.string(), &err) &&
              err.find("plain file name") != std::string::npos,
          "an index naming a path outside the directory is refused");
+
+  if (const char* env = std::getenv("QWEN3_RERANKER_8B_MODEL");
+      env != nullptr && env[0] != '\0') {
+    Expect(ProbeQwen3Reranker(env), "the real model directory is claimed");
+    Expect(ResolveQwen3Reranker(env, &err),
+           "the real model directory resolves (all five shards present)");
+  }
 
   fs::remove_all(base);
   std::printf("RESULT probe_test %s\n", failures ? "FAIL" : "PASS");

@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 
 inline constexpr char kDefaultInstruction[] =
     "Given a web search query, retrieve relevant passages that answer the "
@@ -74,4 +74,4 @@ private:
   std::vector<std::int32_t> prefix_, suffix_;
 };
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

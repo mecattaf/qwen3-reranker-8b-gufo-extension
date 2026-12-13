@@ -11,7 +11,7 @@
 
 #include "src/config.hpp"
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 
 // The runner uses the defaults. The tests and the bench change them to check
 // that every setting returns the same bits, and to time the stages.
@@ -91,4 +91,4 @@ private:
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

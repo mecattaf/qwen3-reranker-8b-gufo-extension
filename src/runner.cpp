@@ -14,7 +14,7 @@
 #include "src/engine.hpp"
 #include "src/prompt.hpp"
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 namespace {
 
 // Stable logistic function in fp32.
@@ -248,4 +248,4 @@ std::unique_ptr<gufo::ext::RerankRunner> CreateRunner(
   return std::make_unique<Runner>(std::move(engine), std::move(prompt));
 }
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

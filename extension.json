@@ -75,6 +75,12 @@
       ],
       "role": "test"
     },
+    "qwen3_reranker_8b_config_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
     "qwen3_reranker_8b_prompt_test": {
       "requires": [
         "testing"

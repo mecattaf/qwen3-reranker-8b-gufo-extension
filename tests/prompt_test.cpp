@@ -24,7 +24,7 @@
 #include <vector>
 
 
-using namespace qwen3_reranker_8b;
+using namespace gufo::models::qwen3_reranker_8b;
 
 namespace {
 std::string Slurp(const std::string& p) {

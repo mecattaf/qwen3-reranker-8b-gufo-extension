@@ -9,7 +9,7 @@
 
 #include "src/config.hpp"
 
-namespace qwen3_reranker_8b {
+namespace gufo::models::qwen3_reranker_8b {
 namespace {
 
 namespace fs = std::filesystem;
@@ -166,4 +166,4 @@ bool ResolveQwen3Reranker(std::string_view model_root, std::string* error) {
   return true;
 }
 
-}  // namespace qwen3_reranker_8b
+}  // namespace gufo::models::qwen3_reranker_8b

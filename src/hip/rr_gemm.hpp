@@ -32,7 +32,7 @@
 #include <stdexcept>
 
 #include "src/hip/rr_rope.hpp"
-namespace qwen3_reranker_8b::rr {
+namespace gufo::models::qwen3_reranker_8b::rr {
 namespace gemm_detail {
 using v16s = __attribute__((__vector_size__(16 * sizeof(short)))) short;
 using v8f = __attribute__((__vector_size__(8 * sizeof(float)))) float;
@@ -642,4 +642,4 @@ inline void Gemm(const uint16_t* w, const uint16_t* x, float* y, int tokens,
                  int n, int k, int ldw, int ldx, int ldy, hipStream_t st = 0) {
   GemmEpi(w, x, tokens, n, k, ldw, ldx, gemm_detail::EpiF32{y, ldy}, st);
 }
-}  // namespace qwen3_reranker_8b::rr
+}  // namespace gufo::models::qwen3_reranker_8b::rr

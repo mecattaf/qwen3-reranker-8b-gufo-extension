@@ -22,7 +22,7 @@
 
 #include "src/engine.hpp"
 
-using namespace qwen3_reranker_8b;
+using namespace gufo::models::qwen3_reranker_8b;
 
 int main(int argc, char** argv) {
   std::string model, ids_path, out_path, only, order;

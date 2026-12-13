@@ -25,7 +25,7 @@
 #include <sstream>
 
 
-using namespace qwen3_reranker_8b;
+using namespace gufo::models::qwen3_reranker_8b;
 
 namespace {
 // QUALITY.md, "Tolerances" (derived from a bf16 emulation of this engine).

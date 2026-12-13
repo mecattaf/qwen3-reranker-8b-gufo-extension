@@ -20,7 +20,7 @@
 #include "src/hip/rr_gemm.hpp"
 #include "src/hip/rr_kvprep.hpp"
 
-namespace qwen3_reranker_8b::k {
+namespace gufo::models::qwen3_reranker_8b::k {
 namespace {
 
 // ---------------------------------------------------------------------------------------------
@@ -270,4 +270,4 @@ void Head(float* resid, const std::int32_t* rows_map, const float* delta,
   }
 }
 
-}  // namespace qwen3_reranker_8b::k
+}  // namespace gufo::models::qwen3_reranker_8b::k

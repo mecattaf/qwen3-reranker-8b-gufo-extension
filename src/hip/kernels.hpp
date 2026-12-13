@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace qwen3_reranker_8b::k {
+namespace gufo::models::qwen3_reranker_8b::k {
 
 constexpr int kHidden = 1024;
 constexpr int kHeads = 16;
@@ -133,4 +133,4 @@ void Head(float* resid, const std::int32_t* rows_map, const float* delta,
           float* margin, float* hidden_out, int pairs, float eps,
           hipStream_t stream);
 
-}  // namespace qwen3_reranker_8b::k
+}  // namespace gufo::models::qwen3_reranker_8b::k
