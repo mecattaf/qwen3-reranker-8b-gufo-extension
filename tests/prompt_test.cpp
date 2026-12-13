@@ -148,6 +148,35 @@ int main(int argc, char** argv) {
       ++n;
     }
   }
+  // Gate G3: every pair of the r8b reference set builds the ids that the HF
+  // tokenizer produced (tests/goldens/r8b/hf_ids.json).
+  std::size_t r8b_pairs = 0, r8b_tokens = 0;
+  {
+    const std::string rd = gold + "/r8b";
+    const auto pairs = gufo::json::parse(Slurp(rd + "/pairs.json"));
+    const auto hf = gufo::json::parse(Slurp(rd + "/hf_ids.json"));
+    for (const auto& p : pairs.items()) {
+      const std::string id = p.find("id")->str();
+      const gufo::json::Value* want = hf.find(id);
+      Expect(want != nullptr, "r8b golden ids for " + id);
+      if (!want)
+        continue;
+      const auto built =
+          pb->Build(p.find("query")->str(), p.find("instruction")->str(),
+                    p.find("document")->str());
+      std::vector<std::int32_t> w;
+      for (const auto& v : want->items())
+        w.push_back(static_cast<std::int32_t>(v.as_double()));
+      Expect(built.ids == w, "G3 r8b ids equal HF for " + id + " (" +
+                                 std::to_string(built.ids.size()) + " vs " +
+                                 std::to_string(w.size()) + ")");
+      ++r8b_pairs;
+      r8b_tokens += w.size();
+    }
+    Expect(r8b_pairs == 81, "r8b set has 81 pairs (got " +
+                                std::to_string(r8b_pairs) + ")");
+    std::printf("G3: %zu r8b pairs, %zu tokens\n", r8b_pairs, r8b_tokens);
+  }
   Expect(n >= 400, "golden pairs present (120 + 320 + 7)");
   Expect(truncated >= 2, "the over-length pairs are truncated (got " +
                              std::to_string(truncated) + ")");
