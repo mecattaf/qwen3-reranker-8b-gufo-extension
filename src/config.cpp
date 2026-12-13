@@ -23,6 +23,43 @@ bool ReadFile(const std::string& path, std::string* out) {
 
 }  // namespace
 
+bool ResolveWeights(const std::string* value, bool offered, bool dflt,
+                    Weights* out, std::string* err) {
+  if (value == nullptr) {
+    *out = (dflt && offered) ? Weights::kQ8 : Weights::kBf16;
+    return true;
+  }
+  if (*value == kWeightsBf16) {
+    *out = Weights::kBf16;
+    return true;
+  }
+  if (*value == kWeightsQ8) {
+    if (!offered) {
+      if (err)
+        *err = std::string(kWeightsOption) +
+               ": q8_0 is not available in this release; use bf16";
+      return false;
+    }
+    *out = Weights::kQ8;
+    return true;
+  }
+  if (err)
+    *err = std::string(kWeightsOption) + " must be q8_0 or bf16, not \"" +
+           *value + "\"";
+  return false;
+}
+
+bool WeightsFromOptions(const gufo::ext::ParsedOptions& options, Weights* out,
+                        std::string* err) {
+  const std::string* value =
+      gufo::ext::FindOption<std::string>(options, kWeightsOption);
+  return ResolveWeights(value, kQ8Offered, kQ8Default, out, err);
+}
+
+const char* ModelIdFor(Weights weights) {
+  return weights == Weights::kQ8 ? "qwen3-reranker-8b-q8" : "qwen3-reranker-8b";
+}
+
 bool ReadModelConfig(const std::string& dir, ModelConfig* cfg,
                      std::string* err) {
   std::string text;

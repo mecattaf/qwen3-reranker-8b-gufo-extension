@@ -1,7 +1,9 @@
 // Model configuration (host only; no GPU code).
 #pragma once
 
+#include <gufo/ext/options.hpp>
 #include <string>
+#include <string_view>
 
 namespace gufo::models::qwen3_reranker_8b {
 
@@ -17,6 +19,33 @@ struct ModelConfig {
   double rope_theta{1e6};
   bool tied{false};
 };
+
+// Weight precision of the served model. BF16 runs the official safetensors as
+// they are; Q8_0 quantizes the text-trunk linears to Q8_0 at load (src/q8).
+enum class Weights { kBf16, kQ8 };
+
+// Release switches, set by the rule in docs/QUALITY.md ("the default rule"):
+//   kQ8Offered  false: the value q8_0 is refused with a plain error.
+//   kQ8Default  the precision served when the option is not given.
+inline constexpr bool kQ8Offered = true;
+inline constexpr bool kQ8Default = true;
+
+// The provider option (declared in extension.json) and its two values.
+inline constexpr std::string_view kWeightsOption =
+    "--qwen3-reranker-8b-weights";
+inline constexpr std::string_view kWeightsQ8 = "q8_0";
+inline constexpr std::string_view kWeightsBf16 = "bf16";
+
+// Precision from an explicit option value (null: not given, so `dflt`).
+// Any other value is an error naming the two accepted ones; q8_0 is an error
+// when `offered` is false.
+bool ResolveWeights(const std::string* value, bool offered, bool dflt,
+                    Weights* out, std::string* err);
+// The same with the release constants, from the explicit provider options.
+bool WeightsFromOptions(const gufo::ext::ParsedOptions& options, Weights* out,
+                        std::string* err);
+// The model id a client sees for a precision.
+const char* ModelIdFor(Weights weights);
 
 // Reads <dir>/config.json. Returns false with *err when the file is absent or
 // unreadable.

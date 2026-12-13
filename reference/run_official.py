@@ -21,6 +21,16 @@ body is encoded with the model's tokenizer.json stripped of its added tokens.
 
 margin = l_yes - l_no, the logits of the tokens "yes" and "no" (ids read from
 DIR/1_LogitScore/config.json) after the last prompt token.
+
+  --q8-linears (diagnostic, not a gate)
+      Before the FP32 run, round q_proj, k_proj, v_proj, o_proj, gate_proj,
+      up_proj and down_proj of every layer through GGUF Q8_0
+      (tools/reference/q8_round.py: blocks of 32 along the input axis, binary16
+      scale) and keep the dequantized values in FP32. Everything else (the
+      embedding table, norms, lm_head) stays as the checkpoint has it. The
+      results go to OUT/ref_q8round.json and OUT/PROVENANCE_q8round.json, so
+      the FP32 reference is never overwritten. It separates the cost of the
+      Q8_0 rounding from any error of the Q8 engine.
 """
 
 import argparse
@@ -40,6 +50,8 @@ SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 DEFAULT_INSTRUCTION = (
     "Given a web search query, retrieve relevant passages that answer the query"
 )
+Q8_LINEARS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj",
+              "down_proj")
 MAX_PAIR_TOKENS = 8192
 REVISION = "77d193c791ed757ca307ee72715aa132723da912"
 HASHED_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json",
@@ -101,9 +113,30 @@ def dump(obj, path, indent=0):
     os.replace(tmp, path)
 
 
+def q8_round_linears(model, torch):
+    """Round the seven linears of every layer through Q8_0, in place (FP32)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"
+                           / "reference"))
+    from q8_round import q8_0_blocks
+
+    n = 0
+    for layer in model.model.layers:
+        for mod in (layer.self_attn.q_proj, layer.self_attn.k_proj,
+                    layer.self_attn.v_proj, layer.self_attn.o_proj,
+                    layer.mlp.gate_proj, layer.mlp.up_proj,
+                    layer.mlp.down_proj):
+            w = mod.weight
+            _, deq = q8_0_blocks(w.detach().numpy())
+            with torch.no_grad():
+                w.copy_(torch.from_numpy(deq))
+            n += 1
+    return n
+
+
 def provenance(model_dir, threads, seconds, done, total_pairs, tokens, torch,
-               transformers, stopped):
+               transformers, stopped, q8_linears=False):
     return {
+        "q8_linears": q8_linears,
         "model": "Qwen/Qwen3-Reranker-8B",
         "revision": REVISION,
         "dtype": "float32",
@@ -129,6 +162,9 @@ def main():
     ap.add_argument("--ids-only", action="store_true")
     ap.add_argument("--budget-seconds", type=float, default=0)
     ap.add_argument("--threads", type=int, default=16)
+    ap.add_argument("--q8-linears", action="store_true",
+                    help="round the seven linears of every layer through "
+                    "Q8_0 before the FP32 run (diagnostic)")
     args = ap.parse_args()
 
     model_dir = args.model_dir.expanduser()
@@ -150,13 +186,15 @@ def main():
     assert tok.convert_tokens_to_ids(["yes", "no"]) == [yes_id, no_id]
     torch.set_num_threads(args.threads)
 
-    ref_path = args.out_dir / "ref_fp32.json"
+    ref_name = "ref_q8round.json" if args.q8_linears else "ref_fp32.json"
+    ref_path = args.out_dir / ref_name
     refs = json.loads(ref_path.read_text()) if ref_path.exists() else {}
     todo = [p["id"] for p in pairs if p["id"] not in refs]
     print(f"resume: {len(refs)} done, {len(todo)} to do", flush=True)
     start = time.time()
     prev_seconds = 0.0
-    prov_path = args.out_dir / "PROVENANCE.json"
+    prov_path = args.out_dir / ("PROVENANCE_q8round.json" if args.q8_linears
+                                else "PROVENANCE.json")
     if prov_path.exists():
         prev_seconds = json.loads(prov_path.read_text()).get("seconds", 0.0)
 
@@ -166,6 +204,11 @@ def main():
             model_dir, dtype=torch.float32, attn_implementation="sdpa",
             local_files_only=True).eval()
         print(f"model loaded in {time.time() - start:.0f} s", flush=True)
+        if args.q8_linears:
+            t0 = time.time()
+            n_round = q8_round_linears(model, torch)
+            print(f"Q8_0 rounding of {n_round} linears in "
+                  f"{time.time() - t0:.0f} s", flush=True)
         run_start, run_tokens, n = time.time(), 0, 0
         for pid in todo:
             if args.budget_seconds and time.time() - start >= args.budget_seconds:
@@ -193,7 +236,7 @@ def main():
     done_tokens = sum(r["n_tokens"] for r in refs.values())
     dump(provenance(model_dir, args.threads,
                     prev_seconds + time.time() - start, len(refs), len(pairs),
-                    done_tokens, torch, transformers, stopped),
+                    done_tokens, torch, transformers, stopped, args.q8_linears),
          prov_path, indent=1)
     print(f"wrote {len(refs)} pairs", flush=True)
     return 0
