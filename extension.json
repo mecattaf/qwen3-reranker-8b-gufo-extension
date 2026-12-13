@@ -93,6 +93,12 @@
       ],
       "role": "test"
     },
+    "qwen3_reranker_8b_cpuref_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
     "qwen3_reranker_8b_engine_test": {
       "requires": [
         "hip",

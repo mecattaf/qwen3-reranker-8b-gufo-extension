@@ -59,17 +59,33 @@ and `hip::host`, tests link `gufo_ext_core`.
 - Tests: new `tests/probe_test.cpp` (synthetic directories) and
   `tests/config_test.cpp`; `tests/prompt_test.cpp` is the donor's.
 
-## Not yet done (the next package)
+## Engine package: the 8B shape on the donor's kernels
 
-The engine and kernels are still the 0.6B-shaped ones: `src/engine.cpp` opens a
-single `model.safetensors`, so creating an engine on an 8B directory fails
-with a clear "cannot open" error until the engine package lands (shape
-header, 32 query heads through the 16/8 attention kernel, five shards, the
-untied head, smaller default budgets). The HIP targets compile; nothing here
-runs on a GPU.
+Every change is against the donor file it came from (`src/models/qwen3_reranker/`
+at 06aea4c2); the numerics of the 0.6B shape are unchanged (the test-only
+`qwen3_reranker_8b_engine06b_test` builds the same files at that shape and runs
+the donor's engine test and goldens).
+
+| File | Donor | Change |
+|---|---|---|
+| `src/hip/shape.hpp` | new | Every shape number at compile time, in an inline namespace per shape (`shape_8b`, `shape_06b` with `QRR8B_SHAPE_06B`): layers, hidden, heads, kv heads, head_dim, intermediate, vocab, tied head, yes/no ids, default budgets; derived widths, the 16-head pass width, the stacked qkv rows, row pitches (k + 64, resid hidden + 32), fragment tile sizes, per-thread norm elements; device weight bytes and the per-token scratch formulas the engine allocates with. |
+| `src/head_split.hpp` | new | 32 query heads as two 16-over-8 passes: stored head n holds model head `G*(j/2) + 2*s + (j%2)` (s = n/16, j = n%16, G = heads/kv), so local head j of a pass reads kv head j/2 as the kernel does; the identity at 16/8. Row and column block permutation, `StackQkv` for the layout `[Q pass 0 | K | V | Q pass 1]`. |
+| `src/weights_index.{hpp,cpp}` | new | `model.safetensors.index.json` plus one header parse per shard into a tensor table (absolute byte ranges); refuses a tensor in two shards, a shard tensor the index does not name, an index entry in the wrong or a missing shard, a non-plain shard name. Falls back to a single `model.safetensors`. `ExpectedTensors`/`CheckTensors` (11 per layer, embedding, norm, lm_head when untied), `TensorReader` (one stream per file, BF16 and byte-range reads). |
+| `src/hip/kernels.hpp` | `hip/kernels.hpp` | Shape aliases from `shape.hpp`; `GemmQkvPrep` takes its row count (`kPass0Rows` = 4096 for pass 0, `kPassWidth` = 2048 for a Q-only pass). |
+| `src/hip/kernels.hip` | `hip/kernels.hip` | Norm, head and gather kernels walk `hidden / 256` (`kNormPerThread`) elements per thread in the donor's order (thread T sums T + 256 i); the `GemmQkvPrep` wrapper checks its row count. |
+| `src/hip/rr_gemm.hpp` | `hip/rr_gemm.hpp` | The fused residual-norm epilogue streams `kNormPerThread` float4 sums per row and re-reads the row for the output (same adds, same order as the donor at 1024); the qkv epilogue's Q/K/V tile bounds come from the pass width and kv heads; `GemmQkvPrep` row count is a parameter. |
+| `src/hip/rr_attn.hpp` | `hip/rr_attn.hpp` | Query heads per pass and kv heads from the shape (16 and 8 at both shapes); default output pitch the pass width. The kernel itself is unchanged. |
+| `src/hip/rr_kvprep.hpp` | `hip/rr_kvprep.hpp` | V offset is the kv width from the shape. |
+| `src/engine.hpp` | `engine.hpp` | Default budgets from the shape (8B: 16,384 batch tokens, 32,768 key slots; 0.6B: the donor's 49,152 / 98,304); `EngineOptions::layers` (bisecting: run the first N layers); `SetOptions`, `options`, `WeightBytes`. |
+| `src/engine.cpp` | `engine.cpp` | Shape check against the build (`ShapeMatchesBuild` names the mismatching fields) and the head grouping; yes/no ids checked against `1_LogitScore/config.json`. Weights through `WeightsIndex` and `CheckTensors` before any upload; q/k/v stacked and head-permuted, o_proj columns permuted, all at the pitches of `shape.hpp`. Untied head: rows 9693 and 2152 of `lm_head.weight` only (one 2 x hidden buffer); tied: rows of the embedding as before. Per layer one Q prep GEMM and one attention per pass (context at column `pass * 2048`); the trimmed last layer's K/V GEMM starts at row 2048 at every shape. Scratch sizes from `shape::scratch`; the per-pair O buffer is sized per pair (the donor sized it per token). |
+| `src/config.{hpp,cpp}` | `config.{hpp,cpp}` | `SupportedShape` compares with `shape.hpp`; `ReadLogitScoreIds`. |
+| `tests/engine06b_test.cpp` | `tests/engine_test.cpp` | Renamed; model from `QWEN3_RERANKER_06B_MODEL`; otherwise the donor's checks and thresholds. |
+| `tests/engine_test.cpp` | new | The 8B GPU test on the r8b set: G1, G1r, G2 (packing, order, split, budgets, prefix reuse, trim, cancel) on one engine; `--safe`, `--report`, `--dump`, `--layers`; exit 77 without model or goldens. |
+| `tests/plan_test.cpp` | new | CPU: head-split bijection and kv mapping, fp32 32-over-8 attention against the two-pass engine form, weights index on synthetic shards, the device-memory table, the real checkpoint's shard headers when `QWEN3_RERANKER_8B_MODEL` is set. |
+| `tests/cpuref_test.cpp`, `tests/support/cpu_forward.{hpp,cpp}` | new | Test oracle only: fp32 CPU forward of the real checkpoint in the engine layout against the FP32 reference margins. |
+| `tests/bench/bench.cpp` | `tests/bench/bench.cpp` | Load seconds, weight and device bytes, `--json`, `--safe`, `--kv-slots`, `--layers`, `--pairs`/`--query-set`. |
 
 ## Disclosure
 
 Gufo maintainers moved the 0.6B model into core. This repository keeps the
-8B model out of tree; the exact diff against the donor is the list above plus
-the engine package's section to come.
+8B model out of tree; the exact diff against the donor is the lists above.

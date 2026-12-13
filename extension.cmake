@@ -73,6 +73,27 @@ _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_prompt_test tests/prompt_test.cpp 
 # shard headers (no tensor data).
 _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_plan_test tests/plan_test.cpp plan)
 
+# Test oracle, never shipped: an fp32 CPU forward of the real checkpoint in the
+# engine's layout (shards, head split, untied head) on two r8b pairs against
+# the FP32 reference. Needs QWEN3_RERANKER_8B_MODEL and tests/goldens/r8b
+# (skipped otherwise); minutes of CPU, so not a PR check.
+gufo_extension_target(
+  NAME qwen3_reranker_8b_cpuref_test
+  SOURCES
+    tests/cpuref_test.cpp
+    tests/support/cpu_forward.cpp
+  LINK_LIBRARIES gufo_qwen3_reranker_8b gufo_ext_runtime gufo_ext_core
+)
+if(TARGET qwen3_reranker_8b_cpuref_test)
+  target_compile_definitions(qwen3_reranker_8b_cpuref_test PRIVATE
+    "QWEN3_RERANKER_8B_GOLDENS_DIR=\"${_qwen3_reranker_8b_goldens}\"")
+  add_test(NAME qwen3_reranker_8b.cpuref COMMAND qwen3_reranker_8b_cpuref_test)
+  set_tests_properties(qwen3_reranker_8b.cpuref PROPERTIES
+    LABELS "qwen3_reranker_8b;cpu;quality;external-model"
+    RESOURCE_LOCK qwen3_reranker_8b_model
+    SKIP_RETURN_CODE 77)
+endif()
+
 # GPU test of the accuracy and exactness guarantees (needs the model in
 # QWEN3_RERANKER_8B_MODEL) and the margin dumper behind the timings. GPU lane
 # only; not run by the CPU lane.
