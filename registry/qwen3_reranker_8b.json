@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "qwen3_reranker_8b",
-  "description": "Qwen3-Reranker-8B text reranking from the official BF16 safetensors on AMD Ryzen AI Max (gfx1151), served through gufo serve rerank",
+  "description": "Qwen3-Reranker-8B text reranking from the official BF16 safetensors, served as BF16 or quantized to Q8_0 at load, on AMD Ryzen AI Max (gfx1151) through gufo serve rerank",
   "homepage": "https://github.com/mecattaf/qwen3-reranker-8b-gufo-extension",
   "license": "MIT AND Apache-2.0",
   "maintainers": [
@@ -10,7 +10,8 @@
   "source": "https://github.com/mecattaf/qwen3-reranker-8b-gufo-extension",
   "base_model": "Qwen3-Reranker 8B",
   "quantization": [
-    "BF16"
+    "BF16",
+    "Q8_0"
   ],
   "drafting": [],
   "image_input": false,
@@ -24,6 +25,16 @@
         "linux"
       ],
       "notes": "DRAFT (the filer sets revision and digest). Measured on gfx1151 with Gufo v0.41.0: G1 passes on 81 reference pairs (39,892 tokens) against the FP32 transformers reference, abs(dmargin) max 0.0402, mean 0.0109, Kendall tau 1.0 on the 40-document query; packing, shared prefix and last-layer trim are bit-exact (G2); gufo serve rerank answers /v1/rerank and /v2/rerank within 0.0021 of sigmoid(reference margin). Device memory 15.5 to 16.6 GB (GTT peak 16.9 GB); 8 pairs of about 300 tokens in about 1.5 s, 40 documents (19,532 tokens) in about 9 s, measured under CPU load. Not run: serving by model id, versions other than 0.41.0."
+    },
+    {
+      "version": "0.2.0",
+      "revision": "",
+      "digest": "",
+      "api_version": ">= 0.3.76",
+      "platforms": [
+        "linux"
+      ],
+      "notes": "DRAFT (the filer sets revision and digest and replaces the measured sentences with the device job's figures). Adds a Q8_0 form of the same model under the option --qwen3-reranker-8b-weights q8_0|bf16 and the model id qwen3-reranker-8b-q8; the BF16 id and engine of 0.1.0 are unchanged. Q8_0 is made at load from the official BF16 safetensors (no third-party file): the seven linears of every layer are quantized to Q8_0, while the embedding table, the norms and the yes/no head rows keep their precision. Default: to be set by the rule in docs/QUALITY.md (Q8 is the default only if it passes the filed gate G1; if it passes only the pre-declared relaxation G1r it is opt-in; otherwise the Q8 id is not released). Expected slower than BF16 and slower to load; the gain is memory. MEASURED FIGURES: not run yet (gates, BF16 0.1.0 figures beside them and the diagnostic are in docs/QUALITY.md). Not run: everything on the device, serving by model id, versions other than 0.41.0."
     }
   ]
 }

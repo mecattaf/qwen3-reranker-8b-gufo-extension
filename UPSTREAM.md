@@ -95,6 +95,24 @@ the donor's engine test and goldens).
 | `tools/kit/rr8b-*.sh` | modelled on that extension's GPU payloads | Payloads for the FP32 reference and the four device steps; they take every path from the environment. |
 | `tests/prompt_test.cpp` | donor test | Gate G3: with the model directory, the C++ prompt ids of all 81 r8b pairs equal `hf_ids.json`. |
 
+## Release 0.2.0: Q8_0 form
+
+| Path | Origin | Change |
+|---|---|---|
+| `src/q8/ops.{hip,hpp}`, `q8_prefill.hpp`, `q8_quantize.{hpp,cpp}` | qwen3-embedding-8b extension v0.2.0 (`0b2f6e0`); reax extension (`ca57f02`) | shared Q8_0 kernels and at-load quantizer; namespace, include paths and guards only (`src/q8/README.md`) |
+| `src/q8/engine_q8.{hpp,cpp}`, `engine_q8_weights.{hpp,cpp}` | qwen3-embedding-8b extension `src/hip/encoder_runtime.*` (`0b2f6e0`) | the reranker's Q8 engine: weights from the safetensors through `WeightsIndex`, packed causal forward with exact activations, host yes/no head; the GGUF reader, q8_1 rounding, L2 step and batch scheduler are not carried over |
+| `src/config.{hpp,cpp}`, `src/runner.cpp` | this repository | `--qwen3-reranker-8b-weights`, release constants `kQ8Offered`/`kQ8Default`, runner chooses the engine and the model id |
+| `extension.json`, `models.lock.json` | this repository | version 0.2.0, the option, model id `qwen3-reranker-8b-q8` (same source, revision, files and hashes) |
+| `tools/reference/q8_round.py`, `make_q8_fixture.py` | reax extension quantizer, numpy twin | Q8_0 rounding for the reference and for the quantizer fixture |
+| `reference/run_official.py --q8-linears` | this repository | rounds the seven linears through `q8_round.py` before the FP32 run (diagnostic) |
+| `tools/kit/rr8b-q8-*.sh` | modelled on `rr8b-fp32-ref.sh`, `rr8b-gpu-all.sh` and the 0.1.0 smoke | CPU reference payload, device payload, by-URL smoke |
+
+The provider is unchanged: Gufo picks a provider by probing the model
+directory, not by model id, so there is no second provider; the option selects
+the precision. Registry PR 86 (`qwen3_reranker_q8`, Qwen3-Reranker 0.6B) was
+read for collisions: none of its provider id, key or model id equals one of
+ours.
+
 ## Disclosure
 
 Gufo maintainers moved the 0.6B model into core. This repository keeps the

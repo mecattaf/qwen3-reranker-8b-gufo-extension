@@ -12,7 +12,14 @@ passes, shards are read through the safetensors index, and only the two
 `lm_head` rows for the yes/no tokens are uploaded. `UPSTREAM.md` lists every
 change against the donor file by file.
 
-Status: see `docs/STATUS.md`. Measured on a gfx1151 GPU with Gufo v0.41.0:
+Release 0.2.0 adds a Q8_0 form of the same model: the official weights,
+quantized at load (see "Weight precision" below). Release 0.1.0 is the BF16
+engine and is unchanged.
+
+Status: see `docs/STATUS.md`. The figures below are the BF16 engine's (0.1.0);
+the Q8_0 form is written, compiled and cpu-tested, and **not yet measured on
+the device** (`docs/QUALITY.md` holds its gates and marks every Q8 row "not
+run"). Measured on a gfx1151 GPU with Gufo v0.41.0:
 all 81 pairs of the reference set are within 0.041 of the FP32 reference margin
 (mean 0.011, ranking unchanged), packed and shared-prefix scoring give the same
 bits as one pair at a time, and `gufo serve rerank` answers `/v1/rerank` and
@@ -53,6 +60,40 @@ The response lists `results` with `index` and `relevance_score` in descending
 order. `/v1/reranking`, `/rerank`, `/reranking` and the Cohere-shaped
 `/v2/rerank` are served by the same host path.
 
+## Weight precision
+
+`--qwen3-reranker-8b-weights q8_0|bf16` (command `serve rerank`) picks the
+precision. Both read the same official `Qwen/Qwen3-Reranker-8B` safetensors; no
+third-party or converted file is involved.
+
+- `bf16`: the weights as stored, served as model id `qwen3-reranker-8b`.
+- `q8_0`: the weights of the seven linears of every layer (`q_proj`, `k_proj`,
+  `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`; 6.95e9 values) are
+  quantized to GGUF Q8_0 blocks (32 values, an FP16 scale and 32 int8 codes
+  along the input dimension) while the model loads, one tensor at a time, and
+  uploaded; served as model id `qwen3-reranker-8b-q8`, so a client sees which
+  precision answered.
+- Kept at their precision: the token embedding table (BF16, a lookup), every
+  norm weight (widened to FP32), the two `lm_head` rows of the yes/no head
+  (FP32, read on the host), and the activations and the residual stream (the
+  Q8 kernels use exact activations).
+- Default: the option is the way to choose. With no option the release
+  default applies: **`q8_0` when the Q8 form passed its filed gate on the
+  device, `bf16` otherwise** (`kQ8Default` and `kQ8Offered` in
+  `src/config.hpp`; the rule is in `docs/QUALITY.md`). At the time of this
+  commit the constants say `q8_0`, and no device result exists yet; the
+  hardware round sets them by that rule. Any other value is an error naming
+  `q8_0` and `bf16`.
+- Expected slower than BF16 and slower to load (the same 15 GB are read and
+  then quantized); the gain is memory: about 8.0 GiB of weights against
+  14.3 GiB (assumed from the code until measured).
+- The Q8 engine has no shared-prefix path and its batching is not
+  bit-identical across batch shapes (gate G2q instead of G2).
+
+```sh
+gufo serve rerank --model /path/to/Qwen3-Reranker-8B --qwen3-reranker-8b-weights bf16
+```
+
 ## Limits
 
 - Text only (no images).
@@ -60,9 +101,11 @@ order. `/v1/reranking`, `/rerank`, `/reranking` and the Cohere-shaped
   document is cut and the pair is marked truncated.
 - GPU only: there is no CPU provider. CPU code in this repository is test and
   reference code and is never registered.
-- About 17 GB of device memory at peak (measured: 15.3 GB of weights; the
-  engine holds 15.5 to 16.6 GB depending on the request, and GTT peaked at
-  16.9 GB in the device tests; see `docs/QUALITY.md`).
+- BF16: about 17 GB of device memory at peak (measured: 15.3 GB of weights;
+  the engine holds 15.5 to 16.6 GB depending on the request, and GTT peaked at
+  16.9 GB in the device tests; see `docs/QUALITY.md`). Q8_0: about 10.6 GiB
+  plus the HIP context by the code's allocation formulas (assumed, not
+  measured).
 
 ## Tests
 

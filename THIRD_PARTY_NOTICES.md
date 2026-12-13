@@ -41,6 +41,10 @@ gufo contributors) and which carries local copies of three Gufo v0.41.0 HIP
 helpers (`HIP_CHECK`, `LogCleanupError`, `AllocateManaged`, MIT, Copyright (c)
 2026 gufo contributors).
 
+`tools/reference/q8_round.py` and `make_q8_fixture.py` (numpy rounding twin of the
+quantizer, used by the Q8-rounded reference and the quantizer fixture) are this
+repository's own, MIT, written after the same ggml formula.
+
 ## Test passages
 
 `tests/goldens/**/pairs.json` hold verbatim sections of Gufo's MIT-licensed

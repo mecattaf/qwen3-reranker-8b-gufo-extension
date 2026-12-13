@@ -17,6 +17,15 @@ shards, `tokenizer.json`, `tokenizer_config.json`, `vocab.json`, `merges.txt`,
 it has the 8B shape, the index file and the reranker marker; a 0.6B directory
 is never claimed.
 
+## Weight precision
+
+`--qwen3-reranker-8b-weights q8_0|bf16`. `bf16` serves the official weights as
+stored under the id `qwen3-reranker-8b`. `q8_0` quantizes the seven linears of
+every layer to Q8_0 at load (embedding table, norms and the yes/no head keep
+their precision) and serves the id `qwen3-reranker-8b-q8`. Without the option
+the release default applies (see `README.md`). Q8 is expected to be slower and
+to load more slowly than BF16; it needs less device memory.
+
 ## Request
 
 `POST /v1/rerank` (also `/v1/reranking`, `/rerank`, `/reranking`, and the
@@ -42,7 +51,7 @@ Cohere-shaped `/v2/rerank`):
 
 ## How it runs
 
-BF16 weights as stored (no quantisation), bf16 GEMM inputs with an fp32
+BF16 weights as stored (no quantisation; the Q8_0 option is described above), bf16 GEMM inputs with an fp32
 residual stream, 36 layers of hidden size 4096. The 32 query heads over 8 key
 value heads run as two independent 16-over-8 attention passes per layer; the
 weights are permuted once at load. Pairs of one request are packed into one

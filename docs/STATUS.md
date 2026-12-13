@@ -46,6 +46,49 @@ Not run: the optional 0.6B regression (`rr8b-gpu-06b.sh`); serving by model
 id (only a local directory was served); a speed run on an otherwise idle
 machine; Gufo versions other than 0.41.0.
 
+## Release 0.2.0: the Q8_0 form
+
+Labels as above. Nothing in this table ran on the device; every Q8 figure the
+gates ask for is "not run" (`docs/QUALITY.md`). The claims above this heading
+are the BF16 engine's (release 0.1.0) and are unchanged.
+
+| Claim | Label |
+|---|---|
+| Option `--qwen3-reranker-8b-weights q8_0\|bf16`: parsing, the default from `kQ8Default`, the error naming both values for any other value, the plain refusal of `q8_0` when `kQ8Offered` is false; model id `qwen3-reranker-8b-q8` under Q8 and `qwen3-reranker-8b` otherwise | cpu-tested (`config_test`, 13 more checks; the runner's choice of engine is compiled, not run) |
+| Runner creates the Q8 engine or the BF16 engine from the option | compiled |
+| Q8_0 engine (`src/q8/engine_q8*`): loader checks, per-tensor quantize and upload, packed causal forward with exact activations, host yes/no head | written and compiled; its host side (plan, refusals, quantization, head rows, batching) cpu-tested on synthetic checkpoints (`q8_weights_test`, 25 checks) |
+| Q8_0 quantizer equals the numpy twin and the ggml formula on fixtures | cpu-tested (`q8_quantize_test`) |
+| `extension.json` 0.2.0 (the option, the `-q8` model id and `models[]` entry) and `models.lock.json` (same files and hashes for the new id) | written; the manifest builds and registers (compiled) |
+| All thirteen manifest targets build against Gufo v0.41.0, `q8_ops_hip_test`, `engine_test` and `bench` included | compiled |
+| CPU suite: probe, config, prompt, plan, q8_quantize, q8_weights pass; cpuref skips without the model | cpu-tested |
+| Registry PR 86 (`qwen3_reranker_q8`, 0.6B) shares no provider id, key or model id with this extension | checked read-only against its manifest at the PR's head |
+| Q8_0 kernels on the device (`q8_ops_hip_test`) | not run |
+| G1, G1r, G2q (limit 0.002), cancellation on the r8b set with the Q8 engine | not run |
+| G4 on `/v1/rerank` and `/v2/rerank` with `--qwen3-reranker-8b-weights q8_0`; `/v1/models` showing `qwen3-reranker-8b-q8` | not run |
+| Memory (weights 8.03 GiB, scratch 2.61 GiB, about 10.6 GiB plus the HIP context), load seconds and tokens per second of Q8 against BF16 | assumed from the code (memory); not run (load, speed) |
+| Diagnostic: FP32 official-code reference with the seven linears rounded through Q8_0 (`--q8-linears`), margins in `tests/goldens/r8b-q8round/` | see below |
+| By-URL install of the tagged 0.2.0 commit and one request on the default | not run (needs the tag) |
+| Default of 0.2.0 (`kQ8Default`) | decided by the rule in `docs/QUALITY.md` after the device job; the constants are `true` and `true` in this commit, which is not a result |
+
+### Q8-rounded CPU reference
+
+Launched through the kit's CPU lane after the weights were warmed; not finished at this commit. The next commit records the outcome.
+
+### Decisions of the integration round
+
+- Same provider, one new option: Gufo selects a provider by probing the model
+  directory, not by model id, so a second provider could never be chosen.
+- The model id follows the precision (`qwen3-reranker-8b-q8`), so a client
+  sees which precision answered.
+- The Q8 engine has no shared-prefix path and the batching is not bit-exact:
+  G2q (0.002) replaces G2, written before any result.
+- `models.lock.json` gained an entry for the new id only because the lock
+  must list every `models[]` id; the files and hashes are those of the BF16
+  id.
+- Registry PR 86's provider id (`qwen3-reranker-q8`), key (`gguf:qwen3_reranker_q8`)
+  and model id (`qwen3-reranker-0.6b-q8_0`) differ from ours; nothing was
+  renamed.
+
 ## Decisions
 
 - Licence field of the registry entry: `MIT AND Apache-2.0`, the convention of
