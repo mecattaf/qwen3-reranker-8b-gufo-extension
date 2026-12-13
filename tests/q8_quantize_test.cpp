@@ -18,8 +18,8 @@
 
 namespace q = GUFOEXT_Q8_NS;
 
-#ifndef QWEN3_RERANKER_8B_FIXTURE_DIR
-#error "QWEN3_RERANKER_8B_FIXTURE_DIR must name tests/fixtures"
+#ifndef GUFOEXT_Q8_FIXTURE_DIR
+#error "GUFOEXT_Q8_FIXTURE_DIR must name tests/fixtures"
 #endif
 
 namespace {
@@ -35,7 +35,7 @@ void Expect(bool ok, const std::string& what) {
 
 template <typename T>
 std::vector<T> ReadFile(const std::string& name) {
-  std::ifstream in(std::string(QWEN3_RERANKER_8B_FIXTURE_DIR) + "/q8/" + name, std::ios::binary);
+  std::ifstream in(std::string(GUFOEXT_Q8_FIXTURE_DIR) + "/q8/" + name, std::ios::binary);
   if (!in) {
     throw std::runtime_error("cannot open fixture " + name);
   }

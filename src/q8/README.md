@@ -21,5 +21,7 @@ Tests and references that belong with this directory: `tests/q8_quantize_test.cp
 Arithmetic of the kernels: FP32 activations (split into two FP16 planes), exact
 Q8 codes, FP32 accumulation; only the weight rounding enters.
 
+The CPU test finds the fixture through the compile definition GUFOEXT_Q8_FIXTURE_DIR (the tests/fixtures directory); the cmake wiring sets it.
+
 To reuse, copy `src/q8/`, the two tests, the fixture and
 `tools/reference/q8_round.py`; change only `q8_namespace.hpp`.

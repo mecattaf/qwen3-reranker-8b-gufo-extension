@@ -84,7 +84,7 @@ gufo_extension_target(
 )
 if(TARGET qwen3_reranker_8b_q8_quantize_test)
   target_compile_definitions(qwen3_reranker_8b_q8_quantize_test PRIVATE
-    "QWEN3_RERANKER_8B_FIXTURE_DIR=\"${_qwen3_reranker_8b_fixtures}\"")
+    "GUFOEXT_Q8_FIXTURE_DIR=\"${_qwen3_reranker_8b_fixtures}\"")
   add_test(NAME qwen3_reranker_8b.q8_quantize COMMAND qwen3_reranker_8b_q8_quantize_test)
   set_tests_properties(qwen3_reranker_8b.q8_quantize PROPERTIES
     LABELS "qwen3_reranker_8b;cpu"
