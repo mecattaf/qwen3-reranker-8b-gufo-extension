@@ -37,5 +37,6 @@ python3 tests/oracle/compare_ref.py $DUMP $OUT/ref_fp32.json \
 Pairs and the prompt come from Gufo (MIT, Copyright (c) 2026 gufo
 contributors).
 
-A few pair documents quote paths such as `/home/gufo/...` from Gufo's public
-documentation; they are the sources' own text, kept verbatim.
+The pair documents are verbatim sections of Gufo's public documentation. They
+mention the hardware family and example paths such as `/home/gufo/...`; those
+are the sources' own text, kept verbatim, and no host of this project.
