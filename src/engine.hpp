@@ -1,5 +1,7 @@
 // Qwen3-Reranker engine: weights, device buffers and the packed forward pass.
-// No Gufo dependency: it takes token ids and returns fp32 margins.
+// No Gufo dependency: it takes token ids and returns fp32 margins. The shape is
+// compiled in (src/hip/shape.hpp): Qwen3-Reranker-8B, or Qwen3-Reranker-0.6B
+// in the test-only build with QRR8B_SHAPE_06B.
 #pragma once
 
 #include <cstdint>
@@ -10,20 +12,23 @@
 #include <vector>
 
 #include "src/config.hpp"
+#include "src/hip/shape.hpp"
 
 namespace gufo::models::qwen3_reranker_8b {
 
 // The runner uses the defaults. The tests and the bench change them to check
 // that every setting returns the same bits, and to time the stages.
 struct EngineOptions {
-  // Tokens per forward; a longer sequence runs alone.
-  int max_batch_tokens{49152};
+  // Tokens per forward; a longer sequence runs alone. 8B: 16,384 (about 80 KB
+  // of scratch per token); 0.6B build: the in-tree 49,152.
+  int max_batch_tokens{shape::kDefaultBatchTokens};
   // Attention key slots per forward (2 KiB of K and 2 KiB of V each). Every
   // pair holds its own copy of the keys it reads: a shared prefix runs once
   // but is copied into each pair's slots, so a long query beside many short
   // documents needs far more slots than tokens. The default holds a full
-  // token batch of ordinary pairs; a sequence over it runs alone.
-  int max_kv_slots{98304};
+  // token batch of ordinary pairs; a sequence over it runs alone. 8B: 32,768;
+  // 0.6B build: the in-tree 98,304.
+  int max_kv_slots{shape::kDefaultKvSlots};
   // Exact: the last layer's Q, attention, O and FFN run only for each pair's
   // last row.
   bool last_layer_trim{true};
@@ -37,6 +42,10 @@ struct EngineOptions {
   // or recomputed per pair. Token ids of "<Document" and ">:" (Qwen3
   // tokenizer): the boundary is the index just past their first occurrence.
   std::vector<std::int32_t> boundary_marker{75692, 26818};
+  // Bisecting only: run the first `layers` layers, then the final norm and
+  // the head (0 = every layer). The last layer run is the trimmed one when
+  // last_layer_trim is set. Never set by the runner.
+  int layers{0};
 };
 
 struct PairScore {
@@ -75,6 +84,12 @@ public:
   [[nodiscard]] std::size_t Boundary(
       const std::vector<std::int32_t>& ids) const;
 
+  // Replaces the options (every field is host-side: budgets, trim, profiling,
+  // hidden dumps, marker, layers). Weights are untouched; scratch grows on the
+  // next Score as needed. Lets tests compare settings on one loaded engine.
+  void SetOptions(const EngineOptions& opts);
+  [[nodiscard]] const EngineOptions& options() const;
+
   [[nodiscard]] const ModelConfig& config() const;
   // Stage name -> accumulated ms (EngineOptions::profile). Cleared by
   // ResetProfile().
@@ -83,7 +98,11 @@ public:
   // fp32 final normed hidden rows of the last Score call
   // (EngineOptions::dump_hidden).
   [[nodiscard]] const std::vector<float>& HiddenRows() const;
+  // Device bytes allocated so far: weights plus scratch (scratch grows with
+  // the largest forward seen).
   [[nodiscard]] std::size_t DeviceBytes() const;
+  // Device bytes of the weights alone (fixed after Create).
+  [[nodiscard]] std::size_t WeightBytes() const;
 
 private:
   struct Impl;

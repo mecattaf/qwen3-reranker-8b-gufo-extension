@@ -1,7 +1,8 @@
 # Qwen3-Reranker-8B model extension (out-of-tree).
 #
-# Host tier: configuration, probe, prompt template and tokenization. No HIP, so
-# diagnostics, probes and the CPU tests work on machines without a GPU.
+# Host tier: configuration, probe, prompt template, tokenization and the
+# weights index (model.safetensors.index.json and the shard headers). No HIP,
+# so diagnostics, probes and the CPU tests work on machines without a GPU.
 # External extensions include only their own directory and Gufo's public
 # <gufo/ext/...> headers and link gufo_ext_runtime (plus gufo::qwen_family for
 # the shared Qwen tokenizer and gufo_ext_hip for the HIP headers).
@@ -11,6 +12,7 @@ gufo_extension_target(
     src/config.cpp
     src/probe.cpp
     src/prompt.cpp
+    src/weights_index.cpp
     src/extension.cpp
   LINK_LIBRARIES
     gufo_ext_runtime
@@ -66,6 +68,10 @@ endfunction()
 _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_probe_test tests/probe_test.cpp probe)
 _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_config_test tests/config_test.cpp config)
 _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_prompt_test tests/prompt_test.cpp prompt)
+# The engine's host-side plan: head split, two-pass attention equivalence,
+# weights index, device-memory table; with QWEN3_RERANKER_8B_MODEL the real
+# shard headers (no tensor data).
+_qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_plan_test tests/plan_test.cpp plan)
 
 # GPU test of the accuracy and exactness guarantees (needs the model in
 # QWEN3_RERANKER_8B_MODEL) and the margin dumper behind the timings. GPU lane
@@ -87,8 +93,41 @@ _qwen3_reranker_8b_hip_target(qwen3_reranker_8b_engine_test tests/engine_test.cp
 _qwen3_reranker_8b_hip_target(qwen3_reranker_8b_bench tests/bench/bench.cpp)
 
 if(TARGET qwen3_reranker_8b_engine_test)
-  add_test(NAME qwen3_reranker_8b.engine COMMAND qwen3_reranker_8b_engine_test --full)
+  add_test(NAME qwen3_reranker_8b.engine COMMAND qwen3_reranker_8b_engine_test)
   set_tests_properties(qwen3_reranker_8b.engine PROPERTIES
+    LABELS "qwen3_reranker_8b;gpu;hip;gfx1151;quality;external-model"
+    RESOURCE_LOCK qwen3_reranker_8b_model
+    SKIP_RETURN_CODE 77)
+endif()
+
+# Test only: the same engine and kernels compiled at the 0.6B shape
+# (QRR8B_SHAPE_06B, src/hip/shape.hpp) and run with Gufo's in-tree engine test
+# against the in-tree goldens (tests/goldens/intree) and Qwen3-Reranker-0.6B
+# from QWEN3_RERANKER_06B_MODEL. It tells an import or shape-header mistake
+# from an 8B one. It links the host library only (its own engine and kernels).
+gufo_extension_target(
+  NAME qwen3_reranker_8b_engine06b_test
+  SOURCES
+    src/engine.cpp
+    tests/engine06b_test.cpp
+  LINK_LIBRARIES
+    gufo_qwen3_reranker_8b
+    gufo_ext_runtime
+    gufo_ext_core
+    gufo_ext_hip
+    hip::host
+)
+if(TARGET qwen3_reranker_8b_engine06b_test)
+  gufo_extension_hip_sources(qwen3_reranker_8b_engine06b_test
+    SOURCES src/hip/kernels.hip)
+  # Target-wide (CXX and HIP sources of this target only; the shipped targets
+  # never see it).
+  target_compile_definitions(qwen3_reranker_8b_engine06b_test PRIVATE
+    QRR8B_SHAPE_06B
+    "QWEN3_RERANKER_8B_GOLDENS_DIR=\"${_qwen3_reranker_8b_goldens}\"")
+  add_test(NAME qwen3_reranker_8b.engine06b
+    COMMAND qwen3_reranker_8b_engine06b_test --full)
+  set_tests_properties(qwen3_reranker_8b.engine06b PROPERTIES
     LABELS "qwen3_reranker_8b;gpu;hip;gfx1151;quality;external-model"
     RESOURCE_LOCK qwen3_reranker_8b_model
     SKIP_RETURN_CODE 77)

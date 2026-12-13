@@ -1,13 +1,21 @@
-// Engine timing and margin dumps, run by hand on the GPU. The dumps are the
-// byte gate of the numerical contract (tests/oracle/bytecmp.py).
+// Engine timing and margin dumps, run by hand on the GPU: load seconds, device
+// bytes (weights and peak scratch), tokens per second. The dumps are the byte
+// gate of the numerical contract (tests/oracle/bytecmp.py) and the input of
+// tests/oracle/compare_ref.py.
 //
-//   qwen3_reranker_bench --model DIR --ids IDS [--only id,id] [--out DUMP]
-//       [--batch N] [--no-trim] [--repeat N] [--replicate N] [--profile]
+//   qwen3_reranker_8b_bench --model DIR --ids IDS [--only id,id]
+//       [--pairs PAIRS --query-set SET] [--out DUMP] [--json PATH]
+//       [--batch N] [--kv-slots N] [--no-trim] [--safe] [--layers N]
+//       [--repeat N] [--replicate N] [--profile]
 //       [--order reverse|shuffle:SEED] [--shared-prefix N|auto]
 //
-// IDS: {"<id>": [token ids], ...}, for example tests/goldens/g40/hf_ids.json.
+// IDS: {"<id>": [token ids], ...}, for example tests/goldens/r8b/hf_ids.json.
+// PAIRS (pairs.json of the same set) with --query-set keeps the pairs of one
+// query set (r8b: q00..q03 ten documents each, t00 forty documents).
 // DUMP: {"<id>": {"margin", "l_yes", "l_no", "bits"}}; `bits` is the margin's
 // IEEE-754 pattern, so byte-identical dumps compare equal by `bits`.
+// JSON: {"load_seconds", "weight_bytes", "device_bytes", "pairs", "tokens",
+// "runs": [{"seconds", "tokens_per_second"}], options}.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -25,7 +33,8 @@
 using namespace gufo::models::qwen3_reranker_8b;
 
 int main(int argc, char** argv) {
-  std::string model, ids_path, out_path, only, order;
+  std::string model, ids_path, out_path, only, order, pairs_path, query_set,
+      json_path;
   EngineOptions opts;
   int repeat = 1;
   int replicate = 1;
@@ -44,10 +53,23 @@ int main(int argc, char** argv) {
       out_path = next();
     else if (a == "--only")
       only = next();
+    else if (a == "--pairs")
+      pairs_path = next();
+    else if (a == "--query-set")
+      query_set = next();
+    else if (a == "--json")
+      json_path = next();
     else if (a == "--batch")
       opts.max_batch_tokens = std::atoi(next().c_str());
+    else if (a == "--kv-slots")
+      opts.max_kv_slots = std::atoi(next().c_str());
     else if (a == "--no-trim")
       opts.last_layer_trim = false;
+    else if (a == "--safe") {  // one pair per forward, no trim
+      opts.max_batch_tokens = 1;
+      opts.last_layer_trim = false;
+    } else if (a == "--layers")  // bisecting: the first N layers only
+      opts.layers = std::atoi(next().c_str());
     else if (a == "--profile")
       opts.profile = true;
     else if (a == "--repeat")
@@ -80,6 +102,24 @@ int main(int argc, char** argv) {
     std::stringstream os(only);
     for (std::string t; std::getline(os, t, ',');)
       want.insert(t);
+  }
+  if (!query_set.empty()) {
+    if (pairs_path.empty()) {
+      std::fprintf(stderr, "--query-set needs --pairs\n");
+      return 2;
+    }
+    std::ifstream pf(pairs_path);
+    std::stringstream ps;
+    ps << pf.rdbuf();
+    const auto pairs = gufo::json::parse(ps.str());
+    for (const auto& p : pairs.items())
+      if (p.find("set") != nullptr && p.find("set")->str() == query_set)
+        want.insert(p.find("id")->str());
+    if (want.empty()) {
+      std::fprintf(stderr, "no pair of query set %s in %s\n",
+                   query_set.c_str(), pairs_path.c_str());
+      return 2;
+    }
   }
   std::vector<std::string> names;
   std::vector<std::vector<std::int32_t>> seqs;
@@ -118,11 +158,13 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "create failed: %s\n", err.c_str());
     return 1;
   }
-  std::fprintf(
-      stderr, "loaded in %.2f s, device bytes %.2f GiB\n",
+  const double load_s =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-          .count(),
-      static_cast<double>(eng->DeviceBytes()) / (1 << 30));
+          .count();
+  std::fprintf(stderr, "loaded in %.2f s, weight bytes %.3f GiB\n", load_s,
+               static_cast<double>(eng->WeightBytes()) / (1 << 30));
+  std::printf("LOAD sec=%.2f weight_bytes=%zu\n", load_s, eng->WeightBytes());
+  std::vector<std::pair<double, double>> runs;  // seconds, tokens per second
   if (shared_auto) {  // the canonical boundary of the first selected pair (only
                       // meaningful with --only of one query set)
     shared = run.empty() ? 0 : static_cast<long>(eng->Boundary(run[0]));
@@ -141,9 +183,11 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "score failed: %s\n", err.c_str());
       return 1;
     }
-    std::printf("RESULT rep=%d pairs=%zu tokens=%zu sec=%.4f tok_s=%.0f\n", r,
-                run.size(), total_tokens, sec,
-                static_cast<double>(total_tokens) / sec);
+    std::printf("RESULT rep=%d pairs=%zu tokens=%zu sec=%.4f tok_s=%.0f "
+                "device_bytes=%zu\n",
+                r, run.size(), total_tokens, sec,
+                static_cast<double>(total_tokens) / sec, eng->DeviceBytes());
+    runs.emplace_back(sec, static_cast<double>(total_tokens) / sec);
     if (opts.profile) {
       double sum = 0;
       for (const auto& kv : eng->Profile())
@@ -152,6 +196,28 @@ int main(int argc, char** argv) {
         std::printf("PROFILE %-14s %9.2f ms %5.1f%%\n", kv.first.c_str(),
                     kv.second, 100 * kv.second / sum);
     }
+  }
+  if (!json_path.empty()) {
+    std::ofstream o(json_path);
+    char buf[512];
+    std::snprintf(buf, sizeof buf,
+                  "{\n\"load_seconds\": %.3f,\n\"weight_bytes\": %zu,\n"
+                  "\"device_bytes\": %zu,\n\"pairs\": %zu,\n\"tokens\": "
+                  "%zu,\n\"max_batch_tokens\": %d,\n\"max_kv_slots\": %d,\n"
+                  "\"last_layer_trim\": %s,\n\"shared_prefix\": %ld,\n"
+                  "\"layers\": %d,\n\"runs\": [",
+                  load_s, eng->WeightBytes(), eng->DeviceBytes(), run.size(),
+                  total_tokens, opts.max_batch_tokens, opts.max_kv_slots,
+                  opts.last_layer_trim ? "true" : "false", shared,
+                  opts.layers);
+    o << buf;
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+      std::snprintf(buf, sizeof buf,
+                    "%s{\"seconds\": %.4f, \"tokens_per_second\": %.1f}",
+                    i ? ", " : "", runs[i].first, runs[i].second);
+      o << buf;
+    }
+    o << "]\n}\n";
   }
   if (!out_path.empty()) {
     std::ofstream o(out_path);

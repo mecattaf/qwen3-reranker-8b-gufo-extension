@@ -1,5 +1,8 @@
 // rr_attn.hpp: packed varlen causal GQA attention for the reranker, d = 128,
-// 16 q heads / 8 kv heads, gfx1151 WMMA.
+// one pass of 16 q heads / 8 kv heads (shape::kPassHeads / kKvHeads), gfx1151
+// WMMA. A model with more q heads per kv head runs several passes over the
+// same K/V fragments (head_split.hpp); `out` then points at the pass's context
+// columns.
 //
 // Contract (all dtypes f16 unless stated; fp32 accumulation; bf16 output):
 //
@@ -42,7 +45,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include "src/hip/shape.hpp"
 namespace gufo::models::qwen3_reranker_8b::rra {
+// Heads of one pass: local q head j reads kv head j / 2.
+constexpr int kQH = shape::kPassHeads;  // 16
+constexpr int kKvH = shape::kKvHeads;   // 8
+static_assert(kQH == 2 * kKvH && shape::kHeadDim == 128);
 using v16h = __attribute__((__vector_size__(16 * sizeof(_Float16)))) _Float16;
 using v8f = __attribute__((__vector_size__(8 * sizeof(float)))) float;
 struct Tile {
@@ -165,19 +174,19 @@ __global__ __launch_bounds__(64 * TPB) void AttnKernelL(
                         // 512 B contiguous per fragment
       qf[c] = LoadF(
           q16 +
-          ((size_t)((blockIdx.x * TPB + (wave >> 1)) * 16 + head) * 8 + c) *
+          ((size_t)((blockIdx.x * TPB + (wave >> 1)) * kQH + head) * 8 + c) *
               256 +
           sl * 16);
     } else if constexpr (QM == 1) {  // Q already f16 and pre-scaled: x = f16(q
                                      // * 1/sqrt(128)) -- bit-identical to the
                                      // fp32 path, half the bytes
       qf[c] = qvalid
-                  ? LoadF(q16 + ((size_t)(t.q_begin + sl) * 16 + head) * 128 +
+                  ? LoadF(q16 + ((size_t)(t.q_begin + sl) * kQH + head) * 128 +
                           c * 16)
                   : (v16h){};
     } else if (qvalid) {
       const float4* qp = reinterpret_cast<const float4*>(
-          q + ((size_t)(t.q_begin + sl) * 16 + head) * 128 + c * 16);
+          q + ((size_t)(t.q_begin + sl) * kQH + head) * 128 + c * 16);
 #pragma unroll
       for (int v = 0; v < 4; ++v) {
         const float4 f = qp[v];
@@ -340,8 +349,8 @@ __global__ __launch_bounds__(64 * TPB) void AttnKernelL(
     const float inv = 1.0f / sum;
     uint16_t* op =
         out + (size_t)(t.q_begin + sl) * ldo +
-        head * 128;  // ldo: output row pitch in elements (>= 2048); use 2048+64
-                     // so the O GEMM reads a padded pitch
+        head * 128;  // ldo: output row pitch in elements (>= the model's q
+                     // width); shape::kLdQ so the O GEMM reads a padded pitch
 #pragma unroll
     for (int dt = 0; dt < 8; ++dt) {
       // lane (sl, hi) holds d = 2l + hi of this 16-wide tile, l = 0..7.
@@ -381,15 +390,17 @@ inline void LaunchAttnL(const float* q, const uint16_t* kf, const uint16_t* vf,
                         uint16_t* out, const Tile* tiles_dev, uint32_t ntiles,
                         uint32_t nkt, hipStream_t st = 0,
                         const uint16_t* q16 = nullptr, bool q_is_frag = false,
-                        uint32_t ldo = 2048) {
+                        uint32_t ldo = shape::kPassWidth) {
+  // grid y = kv heads; a block's 4 waves are 2 tiles x the 2 q heads of one
+  // kv head
   if (q16 != nullptr && q_is_frag)
-    AttnKernelL<TPB, 2><<<dim3(ntiles / TPB, 8), 64 * TPB, 0, st>>>(
+    AttnKernelL<TPB, 2><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
         q, q16, kf, vf, out, tiles_dev, ntiles, nkt, ldo);
   else if (q16 != nullptr)
-    AttnKernelL<TPB, 1><<<dim3(ntiles / TPB, 8), 64 * TPB, 0, st>>>(
+    AttnKernelL<TPB, 1><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
         q, q16, kf, vf, out, tiles_dev, ntiles, nkt, ldo);
   else
-    AttnKernelL<TPB, 0><<<dim3(ntiles / TPB, 8), 64 * TPB, 0, st>>>(
+    AttnKernelL<TPB, 0><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
         q, q16, kf, vf, out, tiles_dev, ntiles, nkt, ldo);
 }
 

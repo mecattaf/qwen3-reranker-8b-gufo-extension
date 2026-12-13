@@ -1,9 +1,12 @@
 #include "src/config.hpp"
 
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <gufo/ext/json.hpp>
 #include <sstream>
+
+#include "src/hip/shape.hpp"
 
 namespace gufo::models::qwen3_reranker_8b {
 namespace {
@@ -54,14 +57,48 @@ bool ReadModelConfig(const std::string& dir, ModelConfig* cfg,
 }
 
 bool SupportedShape(const ModelConfig& c, std::string* why) {
-  const bool ok =
-      c.layers == 36 && c.hidden == 4096 && c.heads == 32 && c.kv_heads == 8 &&
-      c.head_dim == 128 && c.inter == 12288 && c.vocab == 151669 &&
-      !c.tied;  // lm_head.weight is a separate tensor; its rows 9693 and 2152
-                // are the yes/no readout
+  // lm_head.weight is a separate tensor (untied); its rows 9693 and 2152 are
+  // the yes/no readout.
+  const bool ok = c.layers == shape::kLayers && c.hidden == shape::kHidden &&
+                  c.heads == shape::kHeads && c.kv_heads == shape::kKvHeads &&
+                  c.head_dim == shape::kHeadDim && c.inter == shape::kInter &&
+                  c.vocab == shape::kVocab && c.tied == shape::kTiedHead;
   if (!ok && why)
-    *why = "unsupported model shape (this build runs Qwen3-Reranker-8B only)";
+    *why = std::string("unsupported model shape (this build runs ") +
+           shape::kModelName + " only)";
   return ok;
+}
+
+bool ReadLogitScoreIds(const std::string& dir, int* yes_id, int* no_id,
+                       bool* present, std::string* err) {
+  const std::string path = dir + "/1_LogitScore/config.json";
+  std::error_code ec;
+  *present = std::filesystem::is_regular_file(path, ec);
+  if (!*present)
+    return true;
+  std::string text;
+  if (!ReadFile(path, &text)) {
+    if (err)
+      *err = "cannot read " + path;
+    return false;
+  }
+  try {
+    const json::Value v = json::parse(text);
+    const json::Value* t = v.find("true_token_id");
+    const json::Value* f = v.find("false_token_id");
+    if (t == nullptr || !t->is_number() || f == nullptr || !f->is_number()) {
+      if (err)
+        *err = path + " lacks true_token_id or false_token_id";
+      return false;
+    }
+    *yes_id = static_cast<int>(t->as_double());
+    *no_id = static_cast<int>(f->as_double());
+  } catch (const std::exception& e) {
+    if (err)
+      *err = path + ": " + e.what();
+    return false;
+  }
+  return true;
 }
 
 }  // namespace gufo::models::qwen3_reranker_8b

@@ -7,18 +7,25 @@
 #include <cstdint>
 #include <vector>
 
+#include "src/hip/shape.hpp"
+
 namespace gufo::models::qwen3_reranker_8b::k {
 
-constexpr int kHidden = 1024;
-constexpr int kHeads = 16;
-constexpr int kKvHeads = 8;
-constexpr int kHeadDim = 128;
-constexpr int kInter = 3072;
-constexpr int kQWidth = kHeads * kHeadDim;     // 2048
-constexpr int kKvWidth = kKvHeads * kHeadDim;  // 1024
+// Every shape number comes from shape.hpp (8B by default, 0.6B with
+// QRR8B_SHAPE_06B).
+constexpr int kHidden = shape::kHidden;
+constexpr int kHeads = shape::kHeads;
+constexpr int kKvHeads = shape::kKvHeads;
+constexpr int kHeadDim = shape::kHeadDim;
+constexpr int kInter = shape::kInter;
+constexpr int kQWidth = shape::kQWidth;
+constexpr int kKvWidth = shape::kKvWidth;
+constexpr int kPassHeads = shape::kPassHeads;
+constexpr int kPassWidth = shape::kPassWidth;
+constexpr int kPass0Rows = shape::kPass0Rows;
 // Row pitch of the fp32 residual stream (floats). A pitch that is a multiple of
 // 4 KB aliases in the memory system (like the GEMM operands).
-constexpr int kLdR = kHidden + 32;
+constexpr int kLdR = shape::kLdR;
 
 // y[tok][n] = sum_k x[tok][k] * w[n][k], fp32 accumulate, bf16 inputs (raw
 // uint16 bits), fp32 output (row pitch ldy). Batch-invariant: strictly
@@ -37,8 +44,8 @@ void GemmResid(const std::uint16_t* w, const std::uint16_t* x, float* resid,
 
 // GemmResid followed by the row norm: xn_out[t] = bf16(rmsnorm(resid[t]) *
 // norm_w) for every row; bit-identical to GemmResid then AddNorm(delta =
-// nullptr). n = 1024, k % 64 == 0. counters: ceil(tokens / 256) ints, zero on
-// entry, left zero.
+// nullptr). n = kHidden, k % 64 == 0. counters: ceil(tokens / 256) ints, zero
+// on entry, left zero.
 void GemmResidNorm(const std::uint16_t* w, const std::uint16_t* x, float* resid,
                    int tokens, int n, int k, int ldw, int ldx, int ldr,
                    int* counters, const std::uint16_t* norm_w,
@@ -77,12 +84,15 @@ struct AttnPlan {
 // rows = number of packed K/V rows.
 AttnPlan BuildAttnPlan(const std::vector<SeqSpec>& seqs, int rows);
 
-// qkv projection (n = 4096) with qk-norm + RoPE fused in the epilogue: Q goes
-// to qf (f16 x 1/sqrt(128), attention tile fragment layout, indexed by
-// q_row_slot), K (norm + RoPE, f16) and V (f16) to the key fragment layouts kf,
-// vf. kf, vf and qf must be zeroed once per batch.
+// One attention pass of the qkv projection with qk-norm + RoPE fused in the
+// epilogue. w points at the pass's first stacked row; n = kPass0Rows for pass 0
+// (rows [16 Q heads | 8 K heads | 8 V heads], as in-tree) or kPassWidth for a
+// later pass (16 Q heads only; K and V were written by pass 0). Q goes to qf
+// (f16 x 1/sqrt(128), attention tile fragment layout of the pass, indexed by
+// q_row_slot), K (norm + RoPE, f16) and V (f16) to the key fragment layouts
+// kf, vf. kf, vf and qf must be zeroed once per batch.
 void GemmQkvPrep(const std::uint16_t* w, const std::uint16_t* x, int tokens,
-                 int ldw, int ldx, const std::int32_t* pos,
+                 int n, int ldw, int ldx, const std::int32_t* pos,
                  const std::uint16_t* q_norm, const std::uint16_t* k_norm,
                  const float* inv_freq, float eps,
                  const std::int32_t* row_slot_off,
@@ -91,16 +101,18 @@ void GemmQkvPrep(const std::uint16_t* w, const std::uint16_t* x, int tokens,
                  const std::int32_t* q_row_slot, hipStream_t stream);
 
 // K (qk-norm + RoPE, f16) and V (f16) from fp32 projections ksrc (K at +0, V at
-// +1024, row pitch ld_kv) into kf, vf.
+// +kKvWidth, row pitch ld_kv) into kf, vf.
 void KvPrepFrag(const float* ksrc, int ld_kv, const std::int32_t* pos,
                 const std::uint16_t* k_norm, const float* inv_freq,
                 const std::int32_t* row_slot_off, const std::int32_t* row_slots,
                 std::uint16_t* kf, std::uint16_t* vf, std::uint32_t nkt,
                 int rows, float eps, hipStream_t stream);
 
-// Causal attention over the plan: Q either as fp32 rows (q_f32) or in the tile
-// fragment layout (q_frag), bf16 context into out with row pitch ldo (= 2112
-// feeds the O GEMM directly). Bit-identical for the two Q forms.
+// Causal attention of one pass (16 query heads over the 8 kv heads) over the
+// plan: Q either as fp32 rows (q_f32) or in the tile fragment layout (q_frag),
+// bf16 context of the pass's 16 heads into out with row pitch ldo (out =
+// context + pass * kPassWidth, ldo = shape::kLdQ feeds the O GEMM directly).
+// Bit-identical for the two Q forms.
 void AttentionPacked(const float* q_f32, const std::uint16_t* q_frag,
                      const std::uint16_t* kf, const std::uint16_t* vf,
                      std::uint16_t* out, const std::uint32_t* tiles,
@@ -119,7 +131,7 @@ void AddNorm(float* resid, const std::int32_t* rows_map, const float* delta,
              float eps, hipStream_t stream);
 
 // Gathers bf16 rows: out[r] = in[rows_map[r]] (kHidden wide; row pitches ld_in,
-// ld_out).
+// ld_out, multiples of 8).
 void GatherRowsBf16(const std::uint16_t* in, const std::int32_t* rows_map,
                     std::uint16_t* out, int ld_in, int ld_out, int rows,
                     hipStream_t stream);

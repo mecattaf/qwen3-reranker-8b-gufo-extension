@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 #include "src/hip/kernels.hpp"
 #include "src/hip/rr_attn.hpp"
@@ -22,6 +23,13 @@
 
 namespace gufo::models::qwen3_reranker_8b::k {
 namespace {
+
+// Elements of a kHidden row per thread of a 256-thread row block (4 at the
+// 0.6B shape, 16 at the 8B): thread T owns T + 256 i, i = 0 .. kPer - 1, and
+// sums them in that order. EpiResidNorm (rr_gemm.hpp) maps the same chains
+// onto one wave per row, so both norms give the same bits.
+constexpr int kPer = shape::kNormPerThread;
+static_assert(kPer * 256 == kHidden);
 
 // ---------------------------------------------------------------------------------------------
 __device__ __forceinline__ std::uint16_t F2Bf(float f) {
@@ -68,10 +76,10 @@ __global__ __launch_bounds__(256) void AddNormK(
   const std::size_t r = blockIdx.x;
   const std::size_t row = rows_map ? static_cast<std::size_t>(rows_map[r]) : r;
   float* x = resid + row * kLdR;
-  float v[4];
+  float v[kPer];
   float s = 0.0F;
 #pragma unroll
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < kPer; ++i) {
     const int idx = threadIdx.x + i * 256;
     float a = x[idx];
     if (delta != nullptr) {
@@ -86,7 +94,7 @@ __global__ __launch_bounds__(256) void AddNormK(
   // the compiler would contract (the bit-exactness guarantees depend on it).
   const float inv = 1.0F / sqrtf(fmaf(s, 1.0F / kHidden, eps));
 #pragma unroll
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < kPer; ++i) {
     const int idx = threadIdx.x + i * 256;
     out[r * ld_out + idx] = F2Bf((v[i] * inv) * Bf2F(w[idx]));
   }
@@ -98,7 +106,10 @@ __global__ __launch_bounds__(128) void GatherRowsBf16K(
   const std::size_t r = blockIdx.x;
   const uint4* src = reinterpret_cast<const uint4*>(
       in + static_cast<std::size_t>(rows_map[r]) * ld_in);
-  reinterpret_cast<uint4*>(out + r * ld_out)[threadIdx.x] = src[threadIdx.x];
+  uint4* dst = reinterpret_cast<uint4*>(out + r * ld_out);
+  // 8 bf16 per 16-byte copy; a byte copy, exact at any width.
+  for (int c = threadIdx.x; c < kHidden / 8; c += 128)
+    dst[c] = src[c];
 }
 
 __global__ __launch_bounds__(256) void HeadK(
@@ -109,10 +120,10 @@ __global__ __launch_bounds__(256) void HeadK(
   __shared__ float sh[8];
   const std::size_t p = blockIdx.x;
   float* x = resid + static_cast<std::size_t>(rows_map[p]) * kLdR;
-  float v[4];
+  float v[kPer];
   float s = 0.0F;
 #pragma unroll
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < kPer; ++i) {
     const int idx = threadIdx.x + i * 256;
     float a = x[idx];
     if (delta != nullptr) {
@@ -129,7 +140,7 @@ __global__ __launch_bounds__(256) void HeadK(
   float dy = 0.0F;
   float dn = 0.0F;
 #pragma unroll
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < kPer; ++i) {
     const int idx = threadIdx.x + i * 256;
     const float h = (v[i] * inv) * Bf2F(nw[idx]);
     if (hidden_out != nullptr)
@@ -201,7 +212,7 @@ AttnPlan BuildAttnPlan(const std::vector<SeqSpec>& seqs, int rows) {
 }
 
 void GemmQkvPrep(const std::uint16_t* w, const std::uint16_t* x, int tokens,
-                 int ldw, int ldx, const std::int32_t* pos,
+                 int n, int ldw, int ldx, const std::int32_t* pos,
                  const std::uint16_t* q_norm, const std::uint16_t* k_norm,
                  const float* inv_freq, float eps,
                  const std::int32_t* row_slot_off,
@@ -213,7 +224,11 @@ void GemmQkvPrep(const std::uint16_t* w, const std::uint16_t* x, int tokens,
       nullptr, row_slot_off, row_slots, kf,       vf,  nkt};
   epi.qf_out = qf;
   epi.q_row_slot = q_row_slot;
-  rr::GemmQkvPrep(w, x, tokens, kHidden, ldw, ldx, epi, stream);
+  // Pass 0: [16 Q | 8 K | 8 V] heads; a later pass: 16 Q heads (the epilogue
+  // takes 128-row tiles 0..15 as Q, so it never reaches the K/V branch).
+  if (n != kPass0Rows && n != kPassWidth)
+    throw std::invalid_argument("GemmQkvPrep: n must be one pass of rows");
+  rr::GemmQkvPrep(w, x, tokens, n, kHidden, ldw, ldx, epi, stream);
 }
 
 void KvPrepFrag(const float* ksrc, int ld_kv, const std::int32_t* pos,

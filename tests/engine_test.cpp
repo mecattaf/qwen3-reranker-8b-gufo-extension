@@ -1,21 +1,41 @@
-// GPU test: accuracy against the fp32 reference and the bit-exact guarantees
-// (docs/internal/models/qwen3-reranker-0.6b/QUALITY.md).
+// GPU test of the Qwen3-Reranker-8B engine against the frozen FP32
+// transformers reference (tests/goldens/<set>, default r8b: pairs.json,
+// hf_ids.json, ref_fp32.json).
 //
-//   qwen3_reranker_engine_test --model DIR [--full] [--max-tokens N]
+//   qwen3_reranker_8b_engine_test [--model DIR] [--set NAME] [--goldens DIR]
+//       [--safe] [--no-g2] [--report PATH] [--dump PATH] [--layers N]
 //
-// CTest runs it as qwen3_reranker.engine with the model directory in
-// QWEN3_RERANKER_8B_MODEL, and skips it (77) without one.
+// Gates (the plan's section 1.5):
+//   G1  Gufo's own 0.6B thresholds: every pair |dmargin| <= 0.15, mean <=
+//       0.030, p99 <= 0.10, pairs of 1,000 tokens or more <= 0.10, documents
+//       more than 0.15 apart in fp32 keep their order, top-1 per query (fp32
+//       top-2 within 0.15 exempt), top-5/10 sets (0.15 exempt), Kendall tau >=
+//       0.98 on 40-document queries.
+//   G1r the pre-decided relaxation, reported separately: every pair <= 0.30,
+//       mean <= 0.060, |dP(yes)| <= 0.03 on every pair, the rank rules with a
+//       0.30 exemption, tau >= 0.97.
+//   G2  exactness on up to 16 pairs of <= 1,300 tokens and every query set:
+//       packed == alone, shared prefix == none, trimmed last layer ==
+//       untrimmed (identical bits), plus the in-tree order, split, budget and
+//       cancellation checks.
 //
-// The golden sets (tests/goldens/intree/{g120,g40,long}) are compiled in. --full runs
-// every pair of every set, including the 8,192-token ones; the default keeps
-// pairs up to N tokens (4,200).
+// --safe scores the accuracy set one pair per forward, without a shared
+// prefix and without the last-layer trim. --layers N (bisecting) runs only
+// the first N layers: no gate applies, only the dump is written.
+// The reference may hold fewer pairs than pairs.json (a budget-stopped
+// capture): only pairs present in all three files are scored.
+// Exit: 0 when G1 and G2 pass, 1 otherwise (the RESULT line and the report
+// say which gate failed and whether G1r passed), 77 when the model or a
+// golden file is absent.
 #include "src/engine.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <gufo/ext/json.hpp>
 #include <map>
@@ -24,15 +44,26 @@
 #include <set>
 #include <sstream>
 
+#include "src/hip/shape.hpp"
 
 using namespace gufo::models::qwen3_reranker_8b;
 
 namespace {
-// QUALITY.md, "Tolerances" (derived from a bf16 emulation of this engine).
-constexpr double kHardAbs = 0.15, kMeanAbs = 0.030, kP99Abs = 0.10,
-                 kLongAbs = 0.10;
-constexpr double kGap = 0.15, kTau40 = 0.98;
+
+struct Gate {
+  const char* name;
+  double hard, mean, p99, long_abs, gap, tau;
+  bool p99_rule, long_rule, dp_rule;
+  double dp;
+};
+// G1: QUALITY.md "Tolerances" of Gufo's 0.6B engine.
+constexpr Gate kG1{"G1", 0.15, 0.030, 0.10, 0.10, 0.15, 0.98,
+                   true, true, false, 0.0};
+// G1r: the relaxation decided before any run (plan section 1.5).
+constexpr Gate kG1r{"G1r", 0.30, 0.060, 0.0, 0.0, 0.30, 0.97,
+                    false, false, true, 0.03};
 constexpr std::size_t kLongTokens = 1000;
+constexpr std::size_t kTauDocs = 40;
 
 std::string Slurp(const std::string& p) {
   std::ifstream f(p, std::ios::binary);
@@ -45,17 +76,281 @@ std::uint32_t Bits(float f) {
   std::memcpy(&b, &f, 4);
   return b;
 }
-int failures = 0;
-void Check(bool ok, const std::string& what) {
-  std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
-  if (!ok)
-    ++failures;
+double Sigmoid(double m) {
+  return m >= 0 ? 1.0 / (1.0 + std::exp(-m))
+                : std::exp(m) / (1.0 + std::exp(m));
 }
-// A check that has nothing to look at in this run says so instead of passing.
-void NotApplicable(const std::string& what, const std::string& why) {
-  std::printf("N/A   %s (%s)\n", what.c_str(), why.c_str());
+std::string JsonStr(const std::string& s) {
+  std::string o = "\"";
+  for (const char c : s) {
+    if (c == '"' || c == '\\') {
+      o += '\\';
+      o += c;
+    } else if (static_cast<unsigned char>(c) < 0x20) {
+      char b[8];
+      std::snprintf(b, sizeof b, "\\u%04x", c);
+      o += b;
+    } else {
+      o += c;
+    }
+  }
+  return o + "\"";
 }
+std::string Num(double v) {
+  if (!std::isfinite(v))
+    return "null";
+  char b[64];
+  std::snprintf(b, sizeof b, "%.9g", v);
+  return b;
+}
+
+// A list of named checks of one gate, printed as they are made.
+struct Checks {
+  std::string gate;
+  std::vector<std::pair<std::string, bool>> items;
+  std::vector<std::string> not_applicable;
+  bool Pass() const {
+    return std::all_of(items.begin(), items.end(),
+                       [](const auto& c) { return c.second; });
+  }
+  void Check(bool ok, const std::string& what) {
+    std::printf("%-4s %s  %s\n", ok ? "PASS" : "FAIL", gate.c_str(),
+                what.c_str());
+    items.emplace_back(what, ok);
+  }
+  void NotApplicable(const std::string& what, const std::string& why) {
+    std::printf("N/A  %s  %s (%s)\n", gate.c_str(), what.c_str(), why.c_str());
+    not_applicable.push_back(what + " (" + why + ")");
+  }
+  std::string Json() const {
+    std::string o = "{\"pass\": " + std::string(Pass() ? "true" : "false") +
+                    ", \"checks\": [";
+    for (std::size_t i = 0; i < items.size(); ++i)
+      o += (i ? ", " : "") + std::string("{\"name\": ") +
+           JsonStr(items[i].first) +
+           ", \"pass\": " + (items[i].second ? "true" : "false") + "}";
+    o += "], \"not_applicable\": [";
+    for (std::size_t i = 0; i < not_applicable.size(); ++i)
+      o += (i ? ", " : "") + JsonStr(not_applicable[i]);
+    return o + "]";
+  }
+};
+
 using Seqs = std::vector<std::vector<std::int32_t>>;
+
+struct Set {
+  std::string name;
+  std::size_t pairs_listed{0};
+  std::vector<std::string> ids;
+  Seqs seqs;
+  std::vector<double> ref;
+  std::vector<std::string> query;  // query-set id per pair
+  std::vector<PairScore> res;
+};
+
+// 0: loaded; 77: a file is absent; 1: malformed.
+int LoadSet(const std::string& dir, Set* s, std::string* why) {
+  for (const char* f : {"pairs.json", "hf_ids.json", "ref_fp32.json"}) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(dir + "/" + f, ec)) {
+      *why = dir + "/" + f + " is absent";
+      return 77;
+    }
+  }
+  try {
+    const auto pairs = gufo::json::parse(Slurp(dir + "/pairs.json"));
+    const auto ids = gufo::json::parse(Slurp(dir + "/hf_ids.json"));
+    const auto ref = gufo::json::parse(Slurp(dir + "/ref_fp32.json"));
+    for (const auto& p : pairs.items()) {
+      ++s->pairs_listed;
+      const std::string id = p.find("id")->str();
+      const auto* tok = ids.find(id);
+      const auto* r = ref.find(id);
+      if (tok == nullptr || r == nullptr || r->find("margin") == nullptr ||
+          !r->find("margin")->is_number())
+        continue;
+      std::vector<std::int32_t> q;
+      for (const auto& v : tok->items())
+        q.push_back(static_cast<std::int32_t>(v.as_double()));
+      s->ids.push_back(id);
+      s->seqs.push_back(std::move(q));
+      s->ref.push_back(r->find("margin")->as_double());
+      s->query.push_back(p.find("set")->str());
+    }
+  } catch (const std::exception& e) {
+    *why = dir + ": " + e.what();
+    return 1;
+  }
+  if (s->ids.empty()) {
+    *why = dir + ": no pair has both token ids and a reference margin";
+    return 1;
+  }
+  return 0;
+}
+
+struct Stats {
+  double mean{0}, p99{0}, max{0}, long_max{0}, dp_max{0}, tau_mean{0},
+      tau_min{1};
+  std::string max_id;
+  std::size_t n_long{0}, gap_viol{0}, top1_bad{0}, topk_bad{0}, tau_bad{0},
+      big{0}, queries{0};
+};
+
+// The accuracy and rank rules of one gate.
+Stats Evaluate(const Set& s, const Gate& g, Checks* c) {
+  const std::size_t n = s.ids.size();
+  std::vector<double> d(n);
+  Stats st;
+  double sum = 0;
+  std::size_t worst = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    d[i] = std::fabs(s.res[i].margin - s.ref[i]);
+    sum += d[i];
+    if (d[i] > d[worst])
+      worst = i;
+    if (s.seqs[i].size() >= kLongTokens) {
+      st.long_max = std::max(st.long_max, d[i]);
+      ++st.n_long;
+    }
+    st.dp_max = std::max(
+        st.dp_max, std::fabs(Sigmoid(s.res[i].margin) - Sigmoid(s.ref[i])));
+  }
+  std::vector<double> sorted = d;
+  std::sort(sorted.begin(), sorted.end());
+  st.p99 = sorted[std::min(
+      n - 1,
+      static_cast<std::size_t>(std::ceil(0.99 * static_cast<double>(n))) - 1)];
+  st.mean = sum / static_cast<double>(n);
+  st.max = d[worst];
+  st.max_id = s.ids[worst];
+  std::printf(
+      "[%s %s] %zu pairs: |dmargin| mean %.4f p99 %.4f max %.4f (%s, %zu tok), "
+      "long(>=%zu tok, %zu pairs) max %.4f, |dP(yes)| max %.4f\n",
+      g.name, s.name.c_str(), n, st.mean, st.p99, st.max, st.max_id.c_str(),
+      s.seqs[worst].size(), kLongTokens, st.n_long, st.long_max, st.dp_max);
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "every pair |dmargin| <= %.2f", g.hard);
+  c->Check(st.max <= g.hard, buf);
+  std::snprintf(buf, sizeof buf, "mean |dmargin| <= %.3f", g.mean);
+  c->Check(st.mean <= g.mean, buf);
+  if (g.p99_rule) {
+    std::snprintf(buf, sizeof buf, "p99 |dmargin| <= %.2f", g.p99);
+    c->Check(st.p99 <= g.p99, buf);
+  }
+  if (g.long_rule) {
+    std::snprintf(buf, sizeof buf, "pairs of >= 1,000 tokens within %.2f",
+                  g.long_abs);
+    if (st.n_long > 0)
+      c->Check(st.long_max <= g.long_abs, buf);
+    else
+      c->NotApplicable(buf, "no pair of 1,000 tokens in the reference");
+  }
+  if (g.dp_rule) {
+    std::snprintf(buf, sizeof buf, "every pair |dP(yes)| <= %.2f", g.dp);
+    c->Check(st.dp_max <= g.dp, buf);
+  }
+  std::map<std::string, std::vector<std::size_t>> by_q;
+  for (std::size_t i = 0; i < n; ++i)
+    by_q[s.query[i]].push_back(i);
+  st.queries = by_q.size();
+  double tau_sum = 0;
+  for (const auto& kv : by_q) {
+    const auto& v = kv.second;
+    auto eng = [&](std::size_t i) {
+      return static_cast<double>(s.res[i].margin);
+    };
+    int con = 0, dis = 0;
+    for (std::size_t a = 0; a < v.size(); ++a)
+      for (std::size_t b = a + 1; b < v.size(); ++b) {
+        const double r = s.ref[v[a]] - s.ref[v[b]], e = eng(v[a]) - eng(v[b]);
+        if (std::fabs(r) > g.gap && r * e <= 0)
+          ++st.gap_viol;
+        if (r * e > 0)
+          ++con;
+        else if (r * e < 0)
+          ++dis;
+      }
+    std::vector<std::size_t> rord = v, eord = v;
+    std::sort(rord.begin(), rord.end(), [&](std::size_t a, std::size_t b) {
+      return s.ref[a] > s.ref[b];
+    });
+    std::sort(eord.begin(), eord.end(),
+              [&](std::size_t a, std::size_t b) { return eng(a) > eng(b); });
+    if (v.size() >= 2) {
+      const bool tie = s.ref[rord[0]] - s.ref[rord[1]] < g.gap;
+      if (!(eord[0] == rord[0] || (tie && eord[0] == rord[1])))
+        ++st.top1_bad;
+    }
+    for (std::size_t k : {5u, 10u}) {
+      if (v.size() <= k)
+        continue;
+      std::set<std::size_t> rs(rord.begin(), rord.begin() + k),
+          es(eord.begin(), eord.begin() + k);
+      const double kth = s.ref[rord[k - 1]], k1 = s.ref[rord[k]];
+      for (auto i : rs)
+        if (!es.count(i) && std::fabs(s.ref[i] - kth) > g.gap &&
+            std::fabs(s.ref[i] - k1) > g.gap)
+          ++st.topk_bad;
+      for (auto i : es)
+        if (!rs.count(i) && std::fabs(s.ref[i] - kth) > g.gap &&
+            std::fabs(s.ref[i] - k1) > g.gap)
+          ++st.topk_bad;
+    }
+    const double tau =
+        static_cast<double>(con - dis) / std::max(1, con + dis);
+    if (v.size() >= kTauDocs) {
+      st.tau_min = std::min(st.tau_min, tau);
+      tau_sum += tau;
+      ++st.big;
+      if (tau < g.tau)
+        ++st.tau_bad;
+    }
+  }
+  if (st.big)
+    st.tau_mean = tau_sum / static_cast<double>(st.big);
+  std::printf(
+      "[%s %s] %zu queries: gap-rule violations %zu, top-1 mismatches %zu, "
+      "top-5/10 set mismatches %zu",
+      g.name, s.name.c_str(), st.queries, st.gap_viol, st.top1_bad,
+      st.topk_bad);
+  if (st.big)
+    std::printf(", Kendall tau (40-doc queries) mean %.4f min %.4f",
+                st.tau_mean, st.tau_min);
+  std::printf("\n");
+  std::snprintf(buf, sizeof buf,
+                "pairs more than %.2f apart in fp32 keep their order", g.gap);
+  c->Check(st.gap_viol == 0, buf);
+  std::snprintf(buf, sizeof buf, "top-1 matches (fp32 ties within %.2f exempt)",
+                g.gap);
+  c->Check(st.top1_bad == 0, buf);
+  std::snprintf(buf, sizeof buf,
+                "top-5 and top-10 sets match (docs within %.2f of the cutoff "
+                "exempt)",
+                g.gap);
+  c->Check(st.topk_bad == 0, buf);
+  std::snprintf(buf, sizeof buf, "Kendall tau >= %.2f on every 40-doc query",
+                g.tau);
+  if (st.big > 0)
+    c->Check(st.tau_bad == 0, buf);
+  else
+    c->NotApplicable(buf, "no query with 40 documents in the reference");
+  return st;
+}
+
+std::string StatsJson(const Stats& st) {
+  return "\"mean\": " + Num(st.mean) + ", \"p99\": " + Num(st.p99) +
+         ", \"max\": " + Num(st.max) + ", \"max_id\": " + JsonStr(st.max_id) +
+         ", \"long_pairs\": " + std::to_string(st.n_long) +
+         ", \"long_max\": " + Num(st.long_max) +
+         ", \"dp_yes_max\": " + Num(st.dp_max) +
+         ", \"queries\": " + std::to_string(st.queries) +
+         ", \"gap_violations\": " + std::to_string(st.gap_viol) +
+         ", \"top1_mismatches\": " + std::to_string(st.top1_bad) +
+         ", \"topk_mismatches\": " + std::to_string(st.topk_bad) +
+         ", \"tau_queries\": " + std::to_string(st.big) +
+         ", \"tau_mean\": " + (st.big ? Num(st.tau_mean) : "null") +
+         ", \"tau_min\": " + (st.big ? Num(st.tau_min) : "null");
+}
 
 std::vector<std::uint32_t> Run(Engine& e, const Seqs& s,
                                const std::function<bool()>& c = nullptr,
@@ -75,161 +370,10 @@ std::vector<std::uint32_t> Run(Engine& e, const Seqs& s,
   return b;
 }
 
-struct Set {
-  std::string name;
-  std::vector<std::string> ids;
-  Seqs seqs;
-  std::vector<double> ref;
-  std::vector<std::string> query;  // query-set id per pair
-  std::vector<PairScore> res;
-};
-
-bool LoadSet(const std::string& dir, const std::string& name, bool full,
-             std::size_t max_tokens, Set* s) {
-  s->name = name;
-  const std::string d = dir + "/" + name;
-  const auto ids = gufo::json::parse(Slurp(d + "/hf_ids.json"));
-  const auto ref = gufo::json::parse(Slurp(d + "/ref_fp32.json"));
-  const auto pairs = gufo::json::parse(Slurp(d + "/pairs.json"));
-  std::map<std::string, std::string> qset;
-  for (const auto& p : pairs.items())
-    qset[p.find("id")->str()] = p.find("set")->str();
-  for (const auto& kv : ids.members()) {
-    if (!full && kv.second.items().size() > max_tokens)
-      continue;
-    s->ids.push_back(kv.first);
-    std::vector<std::int32_t> q;
-    for (const auto& v : kv.second.items())
-      q.push_back(static_cast<std::int32_t>(v.as_double()));
-    s->seqs.push_back(std::move(q));
-    s->ref.push_back(ref.find(kv.first)->find("margin")->as_double());
-    s->query.push_back(qset[kv.first]);
-  }
-  return !s->ids.empty();
-}
-
-// Accuracy and rank rules of QUALITY.md, "Tolerances". Returns |dmargin| stats
-// through the printout.
-void Evaluate(const Set& s) {
-  const std::size_t n = s.ids.size();
-  std::vector<double> d(n);
-  double sum = 0, long_max = 0;
-  std::size_t worst = 0, n_long = 0;
-  for (std::size_t i = 0; i < n; ++i) {
-    d[i] = std::fabs(s.res[i].margin - s.ref[i]);
-    sum += d[i];
-    if (d[i] > d[worst])
-      worst = i;
-    if (s.seqs[i].size() >= kLongTokens) {
-      long_max = std::max(long_max, d[i]);
-      ++n_long;
-    }
-  }
-  std::vector<double> sorted = d;
-  std::sort(sorted.begin(), sorted.end());
-  const double p99 = sorted[std::min(
-      n - 1,
-      static_cast<std::size_t>(std::ceil(0.99 * static_cast<double>(n))) - 1)];
-  const double mean = sum / static_cast<double>(n);
-  std::printf(
-      "[%s] %zu pairs: |dmargin| mean %.4f p99 %.4f max %.4f (%s, %zu tok), "
-      "long(>=%zu tok) max %.4f\n",
-      s.name.c_str(), n, mean, p99, d[worst], s.ids[worst].c_str(),
-      s.seqs[worst].size(), kLongTokens, long_max);
-  Check(d[worst] <= kHardAbs,
-        s.name + ": every pair within 0.15 of the fp32 margin");
-  Check(mean <= kMeanAbs, s.name + ": mean |dmargin| <= 0.030");
-  Check(p99 <= kP99Abs, s.name + ": p99 |dmargin| <= 0.10");
-  if (n_long > 0)
-    Check(long_max <= kLongAbs,
-          s.name + ": long pairs (>= 1,000 tokens) within 0.10");
-  else
-    NotApplicable(s.name + ": long pairs (>= 1,000 tokens) within 0.10",
-                  "no pair of this set has 1,000 tokens");
-  std::map<std::string, std::vector<std::size_t>> by_q;
-  for (std::size_t i = 0; i < n; ++i)
-    by_q[s.query[i]].push_back(i);
-  std::size_t gap_viol = 0, top1_bad = 0, topk_bad = 0, tau_bad = 0, big = 0;
-  double tau_min = 1, tau_sum = 0;
-  for (const auto& kv : by_q) {
-    const auto& v = kv.second;
-    auto eng = [&](std::size_t i) {
-      return static_cast<double>(s.res[i].margin);
-    };
-    int c = 0, dsc = 0;
-    for (std::size_t a = 0; a < v.size(); ++a)
-      for (std::size_t b = a + 1; b < v.size(); ++b) {
-        const double r = s.ref[v[a]] - s.ref[v[b]], e = eng(v[a]) - eng(v[b]);
-        if (std::fabs(r) > kGap && r * e <= 0)
-          ++gap_viol;
-        if (r * e > 0)
-          ++c;
-        else if (r * e < 0)
-          ++dsc;
-      }
-    std::vector<std::size_t> rord = v, eord = v;
-    std::sort(rord.begin(), rord.end(), [&](std::size_t a, std::size_t b) {
-      return s.ref[a] > s.ref[b];
-    });
-    std::sort(eord.begin(), eord.end(),
-              [&](std::size_t a, std::size_t b) { return eng(a) > eng(b); });
-    if (v.size() >= 2) {
-      const bool tie = s.ref[rord[0]] - s.ref[rord[1]] < kGap;
-      if (!(eord[0] == rord[0] || (tie && eord[0] == rord[1])))
-        ++top1_bad;
-    }
-    for (std::size_t k : {5u, 10u}) {
-      if (v.size() <= k)
-        continue;
-      std::set<std::size_t> rs(rord.begin(), rord.begin() + k),
-          es(eord.begin(), eord.begin() + k);
-      const double kth = s.ref[rord[k - 1]], k1 = s.ref[rord[k]];
-      for (auto i : rs)
-        if (!es.count(i) && std::fabs(s.ref[i] - kth) > kGap &&
-            std::fabs(s.ref[i] - k1) > kGap)
-          ++topk_bad;
-      for (auto i : es)
-        if (!rs.count(i) && std::fabs(s.ref[i] - kth) > kGap &&
-            std::fabs(s.ref[i] - k1) > kGap)
-          ++topk_bad;
-    }
-    const double tau = static_cast<double>(c - dsc) / std::max(1, c + dsc);
-    if (v.size() >= 40) {
-      tau_min = std::min(tau_min, tau);
-      tau_sum += tau;
-      ++big;
-      if (tau < kTau40)
-        ++tau_bad;
-    }
-  }
-  std::printf(
-      "[%s] %zu queries: gap-rule violations %zu, top-1 mismatches %zu, "
-      "top-5/10 set mismatches %zu",
-      s.name.c_str(), by_q.size(), gap_viol, top1_bad, topk_bad);
-  if (big)
-    std::printf(", Kendall tau (40-doc queries) mean %.4f min %.4f",
-                tau_sum / static_cast<double>(big), tau_min);
-  std::printf("\n");
-  Check(gap_viol == 0,
-        s.name + ": pairs more than 0.15 apart in fp32 keep their order");
-  Check(top1_bad == 0,
-        s.name + ": top-1 matches (except fp32 ties within 0.15)");
-  Check(topk_bad == 0, s.name +
-                           ": top-5 and top-10 sets match (except docs within "
-                           "0.15 of the cutoff)");
-  if (big > 0)
-    Check(tau_bad == 0, s.name +
-                            ": Kendall tau >= 0.98 on every 40-doc query (" +
-                            std::to_string(big) + " queries)");
-  else
-    NotApplicable(s.name + ": Kendall tau >= 0.98 on every 40-doc query",
-                  "no query of this set has 40 documents");
-}
-
-// Prefix reuse == full prefill, per query set: the shared prefix is the longest
-// common prefix of the set.
-bool PrefixReuse(Engine& eng, const Set& s, std::size_t* sets_checked,
-                 std::size_t* min_p) {
+// Shared prefix == full prefill, per query set (the shared prefix is the
+// pairs' canonical boundary). `full` holds the set's scores without a prefix.
+bool PrefixReuse(Engine& eng, const Set& s, const std::vector<PairScore>& full,
+                 std::size_t* sets_checked, std::size_t* min_p) {
   std::map<std::string, std::vector<std::size_t>> by_q;
   for (std::size_t i = 0; i < s.ids.size(); ++i)
     by_q[s.query[i]].push_back(i);
@@ -241,9 +385,7 @@ bool PrefixReuse(Engine& eng, const Set& s, std::size_t* sets_checked,
     Seqs g;
     for (auto i : kv.second)
       g.push_back(s.seqs[i]);
-    const std::size_t lcp =
-        eng.Boundary(g[0]);  // the pair's canonical boundary: the end of the
-                             // template head through "<Document>:"
+    const std::size_t lcp = eng.Boundary(g[0]);
     bool same = lcp > 0;
     for (const auto& q : g)
       same = same && q.size() > lcp && eng.Boundary(q) == lcp &&
@@ -256,93 +398,30 @@ bool PrefixReuse(Engine& eng, const Set& s, std::size_t* sets_checked,
     if (eng.Score(g, nullptr, &r, &err, lcp) != Status::kOk)
       return false;
     for (std::size_t j = 0; j < g.size(); ++j)
-      ok &= Bits(r[j].margin) == Bits(s.res[kv.second[j]].margin);
+      ok &= Bits(r[j].margin) == Bits(full[kv.second[j]].margin);
     ++*sets_checked;
     *min_p = std::min(*min_p, lcp);
   }
   return ok;
 }
-}  // namespace
 
-int main(int argc, char** argv) {
-  std::string model;
-  bool full = false;
-  bool bad_argument = false;
-  std::size_t max_tokens = 4200;
-  for (int i = 1; i < argc; ++i) {
-    const std::string a = argv[i];
-    if (a == "--model" && i + 1 < argc) {
-      model = argv[++i];
-    } else if (a == "--full") {
-      full = true;
-    } else if (a == "--max-tokens" && i + 1 < argc) {
-      max_tokens = static_cast<std::size_t>(std::atol(argv[++i]));
-    } else {
-      bad_argument = true;
-      break;
-    }
-  }
-  if (bad_argument) {
-    std::fprintf(stderr, "usage: %s [--model DIR] [--full] [--max-tokens N]\n",
-                 argv[0]);
-    return 2;
-  }
-  if (model.empty()) {
-    // CTest passes the model in the environment.
-    if (const char* env = std::getenv("QWEN3_RERANKER_8B_MODEL");
-        env != nullptr && env[0] != '\0') {
-      model = env;
-    } else {
-      std::printf(
-          "SKIP: pass --model DIR or set QWEN3_RERANKER_8B_MODEL to the "
-          "Qwen3-Reranker-0.6B directory\n");
-      return 77;
-    }
-  }
-  const std::string gold = std::string(QWEN3_RERANKER_8B_GOLDENS_DIR) + "/intree";
-  std::string err;
-  EngineOptions opts;
-  auto eng = Engine::Create(model, opts, &err);
-  if (!eng) {
-    std::printf("FAIL  create: %s\n", err.c_str());
-    return 1;
-  }
-  std::vector<Set> sets;
-  for (const char* name : {"g120", "g40", "long"}) {
-    Set s;
-    if (!LoadSet(gold, name, full, max_tokens, &s)) {
-      NotApplicable(std::string(name) + ": every check of the set",
-                    "no pair within --max-tokens");
-      continue;
-    }
-    if (eng->Score(s.seqs, nullptr, &s.res, &err) != Status::kOk) {
-      std::printf("FAIL  score %s: %s\n", name, err.c_str());
-      return 1;
-    }
-    Evaluate(s);
-    std::size_t checked = 0, min_p = 1u << 30;
-    const bool ok = PrefixReuse(*eng, s, &checked, &min_p);
-    Check(ok && checked > 0, s.name + ": prefix reuse == full prefill (" +
-                                 std::to_string(checked) +
-                                 " query sets, shared prefix >= " +
-                                 std::to_string(min_p) + " tokens)");
-    sets.push_back(std::move(s));
-  }
-  if (sets.empty()) {
-    std::printf("FAIL  no golden sets found under %s\n", gold.c_str());
-    return 1;
-  }
-
-  // ---- bit-exact guarantees on up to 16 shorter pairs of the first set ----
-  const Set& g = sets[0];
+// G2 on one loaded engine (options switched with SetOptions).
+Checks RunG2(Engine& eng, const Set& s) {
+  Checks c{"G2", {}, {}};
+  const EngineOptions defaults;
+  eng.SetOptions(defaults);
   std::vector<std::size_t> pick;
-  for (std::size_t i = 0; i < g.seqs.size() && pick.size() < 16; ++i)
-    if (g.seqs[i].size() <= 1300)
+  for (std::size_t i = 0; i < s.seqs.size() && pick.size() < 16; ++i)
+    if (s.seqs[i].size() <= 1300)
       pick.push_back(i);
   Seqs sub;
   for (auto i : pick)
-    sub.push_back(g.seqs[i]);
-  const auto base = Run(*eng, sub);
+    sub.push_back(s.seqs[i]);
+  if (sub.size() < 2) {
+    c.Check(false, "at least two pairs of <= 1,300 tokens for the checks");
+    return c;
+  }
+  const auto base = Run(eng, sub);
   auto same = [&](const std::vector<std::uint32_t>& got,
                   const std::vector<std::size_t>& order) {
     for (std::size_t k = 0; k < order.size(); ++k)
@@ -353,8 +432,8 @@ int main(int argc, char** argv) {
   {
     bool ok = true;
     for (std::size_t i = 0; i < sub.size(); ++i)
-      ok &= Run(*eng, Seqs{sub[i]})[0] == base[i];
-    Check(ok, "packed == alone (" + std::to_string(sub.size()) + " pairs)");
+      ok &= Run(eng, Seqs{sub[i]})[0] == base[i];
+    c.Check(ok, "packed == alone (" + std::to_string(sub.size()) + " pairs)");
   }
   for (int seed : {0, 1, 2}) {
     std::vector<std::size_t> order(sub.size());
@@ -366,81 +445,265 @@ int main(int argc, char** argv) {
     Seqs s2;
     for (auto o : order)
       s2.push_back(sub[o]);
-    Check(same(Run(*eng, s2), order),
-          seed == 0 ? "reversed document order"
-                    : "shuffled document order, seed " + std::to_string(seed));
+    c.Check(same(Run(eng, s2), order),
+            seed == 0 ? "reversed document order"
+                      : "shuffled document order, seed " +
+                            std::to_string(seed));
   }
   {
     bool ok = true;
     for (std::size_t cut : {1u, 5u, 8u, 15u}) {
       if (cut >= sub.size())
         continue;
-      Seqs a(sub.begin(), sub.begin() + cut), b(sub.begin() + cut, sub.end());
-      auto ra = Run(*eng, a), rb = Run(*eng, b);
+      Seqs a(sub.begin(), sub.begin() + static_cast<std::ptrdiff_t>(cut)),
+          b(sub.begin() + static_cast<std::ptrdiff_t>(cut), sub.end());
+      auto ra = Run(eng, a), rb = Run(eng, b);
       for (std::size_t i = 0; i < a.size(); ++i)
         ok &= ra[i] == base[i];
       for (std::size_t i = 0; i < b.size(); ++i)
         ok &= rb[i] == base[cut + i];
     }
-    Check(ok,
-          "request split in two at 1, 5, 8, 15 (cross-request composition)");
+    c.Check(ok,
+            "request split in two at 1, 5, 8, 15 (cross-request composition)");
   }
   for (int budget : {1300, 4000}) {
-    EngineOptions o2;
-    o2.max_batch_tokens = budget;
-    auto e2 = Engine::Create(model, o2, &err);
-    Check(e2 && Run(*e2, sub) == base,
-          "microbatch budget " + std::to_string(budget) + " tokens");
+    EngineOptions o = defaults;
+    o.max_batch_tokens = budget;
+    eng.SetOptions(o);
+    c.Check(Run(eng, sub) == base,
+            "microbatch budget " + std::to_string(budget) + " tokens");
   }
+  // Scores of the whole set without a prefix, for the prefix checks.
+  std::vector<PairScore> full;
+  std::string err;
+  eng.SetOptions(defaults);
+  const bool full_ok = eng.Score(s.seqs, nullptr, &full, &err) == Status::kOk;
   {
-    // A key-slot budget far below the token budget splits the forwards by
-    // slots: with and without a shared prefix, every score keeps its bits.
-    EngineOptions o2;
-    o2.max_kv_slots = 2048;
-    auto e2 = Engine::Create(model, o2, &err);
-    bool ok = e2 && Run(*e2, sub) == base;
+    EngineOptions o = defaults;
+    o.max_kv_slots = 2048;
+    eng.SetOptions(o);
+    bool ok = full_ok && Run(eng, sub) == base;
     std::size_t checked = 0, min_p = 1u << 30;
-    for (const auto& s : sets)
-      if (ok && s.name == "g40")
-        ok = PrefixReuse(*e2, s, &checked, &min_p) && checked > 0;
-    Check(ok, "key-slot budget 2048 (full prefill and shared prefix)");
+    ok = ok && PrefixReuse(eng, s, full, &checked, &min_p) && checked > 0;
+    c.Check(ok, "key-slot budget 2048 (full prefill and shared prefix)");
   }
   {
-    EngineOptions o2;
-    o2.last_layer_trim = false;
-    auto e2 = Engine::Create(model, o2, &err);
-    Check(e2 && Run(*e2, sub) == base, "last-layer trim == untrimmed");
+    EngineOptions o = defaults;
+    o.last_layer_trim = false;
+    eng.SetOptions(o);
+    c.Check(Run(eng, sub) == base, "last-layer trim == untrimmed");
+  }
+  eng.SetOptions(defaults);
+  {
+    std::size_t checked = 0, min_p = 1u << 30;
+    const bool ok =
+        full_ok && PrefixReuse(eng, s, full, &checked, &min_p) && checked > 0;
+    c.Check(ok, "shared prefix == none (" + std::to_string(checked) +
+                    " query sets, shared prefix >= " +
+                    std::to_string(checked ? min_p : 0) + " tokens)");
   }
   {
     int polls = 0;
     Status st = Status::kOk;
-    (void)Run(*eng, sub, [&] { return ++polls > 5; }, &st);
-    Check(st == Status::kCancelled, "cancelled request reports kCancelled");
-    Check(Run(*eng, sub) == base, "request after a cancelled one is unchanged");
+    (void)Run(eng, sub, [&] { return ++polls > 5; }, &st);
+    c.Check(st == Status::kCancelled, "cancelled request reports kCancelled");
+    c.Check(Run(eng, sub) == base,
+            "request after a cancelled one is unchanged");
   }
-  // Packing / determinism at full length (long set, full mode only): the three
-  // "-cut" pairs are the same document under three ids, cut to the same 8,192
-  // tokens, so they must return identical margins wherever they sit in the
-  // pack.
-  for (const auto& s : sets) {
-    if (s.name != "long")
-      continue;
-    std::vector<std::uint32_t> cut;
-    for (std::size_t i = 0; i < s.ids.size(); ++i)
-      if (s.ids[i].find("-cut") != std::string::npos)
-        cut.push_back(Bits(s.res[i].margin));
-    const std::string what =
-        "packing/determinism: the same 8,192 tokens at different pack "
-        "positions return identical margins";
-    if (!full)
-      NotApplicable(what, "needs --full; the 8,192-token pairs are skipped");
+  return c;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::string model, set_name = "r8b", report_path, dump_path;
+  std::string goldens = QWEN3_RERANKER_8B_GOLDENS_DIR;
+  bool safe = false, g2 = true;
+  int layers = 0;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    auto next = [&]() -> std::string {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "%s needs a value\n", a.c_str());
+        std::exit(2);
+      }
+      return argv[++i];
+    };
+    if (a == "--model")
+      model = next();
+    else if (a == "--set")
+      set_name = next();
+    else if (a == "--goldens")
+      goldens = next();
+    else if (a == "--safe")
+      safe = true;
+    else if (a == "--no-g2")
+      g2 = false;
+    else if (a == "--report")
+      report_path = next();
+    else if (a == "--dump")
+      dump_path = next();
+    else if (a == "--layers")
+      layers = std::atoi(next().c_str());
+    else {
+      std::fprintf(stderr,
+                   "usage: %s [--model DIR] [--set NAME] [--goldens DIR] "
+                   "[--safe] [--no-g2] [--report PATH] [--dump PATH] "
+                   "[--layers N]\n",
+                   argv[0]);
+      return 2;
+    }
+  }
+  if (model.empty()) {
+    if (const char* env = std::getenv("QWEN3_RERANKER_8B_MODEL");
+        env != nullptr && env[0] != '\0') {
+      model = env;
+    } else {
+      std::printf(
+          "SKIP: pass --model DIR or set QWEN3_RERANKER_8B_MODEL to the "
+          "Qwen3-Reranker-8B directory\n");
+      return 77;
+    }
+  }
+  {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(model, ec)) {
+      std::printf("SKIP: model directory %s is absent\n", model.c_str());
+      return 77;
+    }
+  }
+  Set s;
+  s.name = set_name;
+  std::string why;
+  if (const int rc = LoadSet(goldens + "/" + set_name, &s, &why); rc != 0) {
+    std::printf("%s: %s\n", rc == 77 ? "SKIP" : "FAIL", why.c_str());
+    return rc;
+  }
+  std::size_t tokens = 0;
+  for (const auto& q : s.seqs)
+    tokens += q.size();
+  std::printf("set %s: %zu pairs listed, %zu with ids and a reference, %zu "
+              "tokens\n",
+              set_name.c_str(), s.pairs_listed, s.ids.size(), tokens);
+
+  EngineOptions opts;
+  std::string err;
+  const auto t0 = std::chrono::steady_clock::now();
+  auto eng = Engine::Create(model, opts, &err);
+  const double load_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+          .count();
+  if (!eng) {
+    std::printf("FAIL  create: %s\n", err.c_str());
+    return 1;
+  }
+  const std::size_t weight_bytes = eng->WeightBytes();
+  std::printf("loaded in %.1f s; weight bytes %zu (shape table %zu: %s)\n",
+              load_s, weight_bytes, shape::weights::kTotalBytes,
+              weight_bytes == shape::weights::kTotalBytes ? "equal"
+                                                          : "DIFFERENT");
+
+  EngineOptions score_opts;
+  if (safe) {  // one pair per forward, no trim (and no shared prefix below)
+    score_opts.max_batch_tokens = 1;
+    score_opts.last_layer_trim = false;
+  }
+  score_opts.layers = layers;
+  eng->SetOptions(score_opts);
+  const auto t1 = std::chrono::steady_clock::now();
+  if (eng->Score(s.seqs, nullptr, &s.res, &err) != Status::kOk) {
+    std::printf("FAIL  score %s: %s\n", set_name.c_str(), err.c_str());
+    return 1;
+  }
+  const double score_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - t1)
+          .count();
+  const std::size_t device_bytes = eng->DeviceBytes();
+  std::printf("scored %zu pairs (%zu tokens) in %.2f s, %.0f tok/s (%s); "
+              "device bytes %zu\n",
+              s.ids.size(), tokens, score_s,
+              static_cast<double>(tokens) / score_s,
+              safe ? "safe: one pair per forward, no trim" : "default options",
+              device_bytes);
+
+  if (!dump_path.empty()) {  // compare_ref.py / bench format
+    std::ofstream o(dump_path);
+    o << "{\n";
+    for (std::size_t i = 0; i < s.ids.size(); ++i) {
+      char buf[160];
+      std::snprintf(buf, sizeof buf,
+                    "\"margin\": %.9g, \"l_yes\": %.9g, \"l_no\": %.9g, "
+                    "\"bits\": \"0x%08x\"}",
+                    s.res[i].margin, s.res[i].l_yes, s.res[i].l_no,
+                    Bits(s.res[i].margin));
+      o << (i ? ",\n" : "") << JsonStr(s.ids[i]) << ": {" << buf;
+    }
+    o << "\n}\n";
+  }
+
+  Checks g1c{"G1", {}, {}}, g1rc{"G1r", {}, {}}, g2c{"G2", {}, {}};
+  Stats g1s, g1rs;
+  const bool bisect = layers > 0;
+  if (bisect) {
+    std::printf("N/A  --layers %d: a partial forward; no gate applies\n",
+                layers);
+  } else {
+    g1s = Evaluate(s, kG1, &g1c);
+    g1rs = Evaluate(s, kG1r, &g1rc);
+    if (g2)
+      g2c = RunG2(*eng, s);
     else
-      Check(cut.size() >= 2 &&
-                std::all_of(cut.begin(), cut.end(),
-                            [&](std::uint32_t b) { return b == cut[0]; }),
-            what);
+      g2c.NotApplicable("every G2 check", "--no-g2");
   }
-  std::printf("RESULT engine_test %s sets=%zu\n", failures ? "FAIL" : "PASS",
-              sets.size());
-  return failures ? 1 : 0;
+  const bool g1_pass = !bisect && g1c.Pass();
+  const bool g1r_pass = !bisect && g1rc.Pass();
+  const bool g2_pass = !bisect && g2 && g2c.Pass();
+
+  if (!report_path.empty()) {
+    std::ofstream o(report_path);
+    o << "{\n\"set\": " << JsonStr(set_name)
+      << ",\n\"mode\": " << JsonStr(safe ? "safe" : "default")
+      << ",\n\"layers\": " << layers
+      << ",\n\"shape\": " << JsonStr(shape::kModelName)
+      << ",\n\"pairs_listed\": " << s.pairs_listed
+      << ",\n\"pairs_scored\": " << s.ids.size()
+      << ",\n\"tokens\": " << tokens << ",\n\"load_seconds\": " << Num(load_s)
+      << ",\n\"score_seconds\": " << Num(score_s)
+      << ",\n\"tokens_per_second\": "
+      << Num(static_cast<double>(tokens) / score_s)
+      << ",\n\"device_bytes\": " << device_bytes
+      << ",\n\"weight_bytes\": " << weight_bytes
+      << ",\n\"weight_bytes_shape_table\": " << shape::weights::kTotalBytes;
+    if (!bisect) {
+      o << ",\n\"g1\": " << g1c.Json() << ", " << StatsJson(g1s) << "}"
+        << ",\n\"g1r\": " << g1rc.Json() << ", " << StatsJson(g1rs) << "}"
+        << ",\n\"g2\": " << g2c.Json() << ", \"run\": "
+        << (g2 ? "true" : "false") << "}";
+    }
+    o << ",\n\"pairs\": {\n";
+    for (std::size_t i = 0; i < s.ids.size(); ++i) {
+      o << (i ? ",\n" : "") << JsonStr(s.ids[i])
+        << ": {\"margin\": " << Num(s.res[i].margin)
+        << ", \"l_yes\": " << Num(s.res[i].l_yes)
+        << ", \"l_no\": " << Num(s.res[i].l_no)
+        << ", \"ref_margin\": " << Num(s.ref[i])
+        << ", \"dmargin\": " << Num(s.res[i].margin - s.ref[i])
+        << ", \"n_tokens\": " << s.seqs[i].size() << ", \"bits\": \"";
+      char b[16];
+      std::snprintf(b, sizeof b, "0x%08x", Bits(s.res[i].margin));
+      o << b << "\"}";
+    }
+    o << "\n}\n}\n";
+  }
+  if (bisect) {
+    std::printf("RESULT engine_test BISECT layers=%d pairs=%zu\n", layers,
+                s.ids.size());
+    return 0;
+  }
+  std::printf("RESULT engine_test %s G1=%s G1r=%s G2=%s mode=%s pairs=%zu\n",
+              g1_pass && g2_pass ? "PASS" : "FAIL", g1_pass ? "PASS" : "FAIL",
+              g1r_pass ? "PASS" : "FAIL",
+              g2 ? (g2_pass ? "PASS" : "FAIL") : "NOT-RUN",
+              safe ? "safe" : "default", s.ids.size());
+  return g1_pass && (g2_pass || !g2) ? 0 : 1;
 }

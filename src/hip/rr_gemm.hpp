@@ -32,6 +32,7 @@
 #include <stdexcept>
 
 #include "src/hip/rr_rope.hpp"
+#include "src/hip/shape.hpp"
 namespace gufo::models::qwen3_reranker_8b::rr {
 namespace gemm_detail {
 using v16s = __attribute__((__vector_size__(16 * sizeof(short)))) short;
@@ -136,9 +137,10 @@ __device__ __forceinline__ float BfToF(uint16_t b) {
 // a bf16 buffer, done by the last of a token tile's feature-tile blocks to
 // arrive (per-tile arrival counter, reset by the last block). The normalisation
 // is the arithmetic of the separate row-norm kernel (a 256-thread block per
-// row: thread T sums its elements T + 256 i with fma in order i = 0..3, a xor
-// butterfly over each 32-lane wave, then the 8 wave sums added in order),
-// mapped onto one wave per row below.
+// row: thread T sums its elements T + 256 i with fma in order i = 0..kPer-1,
+// kPer = hidden / 256, a xor butterfly over each 32-lane wave, then the 8 wave
+// sums added in order), mapped onto one wave per row below. The row width is
+// shape::kHidden (n of the GEMM).
 struct EpiResidNorm : EpiResid {
   static constexpr bool kPost = true;
   int* cnt;
@@ -149,6 +151,7 @@ struct EpiResidNorm : EpiResid {
   __device__ __forceinline__ void post(int tile, int t_base, int nrows,
                                        int nfeat_blocks, int tid,
                                        int* flag) const {
+    constexpr int kPer = shape::kNormPerThread;
     __threadfence();
     __syncthreads();
     if (tid == 0)
@@ -160,35 +163,31 @@ struct EpiResidNorm : EpiResid {
     if (tid == 0)
       cnt[tile] = 0;
     // Mapping of the same arithmetic onto one wave per row: thread T = 4q + j
-    // (q = 0..63, j = 0..3) owns elements T + 256 i, i = 0..3, i.e. a float4 at
-    // 256 i + 4 q holds the i-th element of the chains 4q..4q+3. A lane takes q
-    // = lane (chains of w = 0..3) and q = lane + 32 (w = 4..7). The bits of q %
-    // 8 are bits 4..2 of the thread's lane-in-wave L = T % 32 and j are
-    // bits 1..0, so the xor butterfly o = 16, 8, 4 is a lane xor 4, 2, 1 and o
-    // = 2, 1 is a register add; every add pairs the same two values as before.
+    // (q = 0..63, j = 0..3) owns elements T + 256 i, i = 0..kPer-1, i.e. a
+    // float4 at 256 i + 4 q holds the i-th element of the chains 4q..4q+3. A
+    // lane takes q = lane (chains of w = 0..3) and q = lane + 32 (w = 4..7).
+    // The bits of q % 8 are bits 4..2 of the thread's lane-in-wave L = T % 32
+    // and j are bits 1..0, so the xor butterfly o = 16, 8, 4 is a lane xor 4,
+    // 2, 1 and o = 2, 1 is a register add; every add pairs the same two values
+    // as before. The sums stream over i (registers do not grow with the
+    // width); the output pass reads the row again (the same values: every
+    // block of this token tile has finished its adds).
     const int wave = tid >> 5, lane = tid & 31;
 #pragma unroll 2
     for (int r = wave; r < nrows; r += 8) {
       const float* x = resid + (size_t)(t_base + r) * ldr;
-      float4 v[2][4];
-#pragma unroll
-      for (int h = 0; h < 2; ++h)
-#pragma unroll
-        for (int i = 0; i < 4; ++i)
-          v[h][i] = *reinterpret_cast<const float4*>(x + 256 * i +
-                                                     4 * (lane + 32 * h));
       float sw[2];
 #pragma unroll
       for (int h = 0; h < 2; ++h) {
-        float c[4];
+        float c[4] = {0.0F, 0.0F, 0.0F, 0.0F};
 #pragma unroll
-        for (int j = 0; j < 4; ++j) {
-          float a = 0.0F;
-          a = fmaf(v[h][0][j], v[h][0][j], a);
-          a = fmaf(v[h][1][j], v[h][1][j], a);
-          a = fmaf(v[h][2][j], v[h][2][j], a);
-          a = fmaf(v[h][3][j], v[h][3][j], a);
-          c[j] = a;
+        for (int i = 0; i < kPer; ++i) {
+          const float4 v =
+              *reinterpret_cast<const float4*>(x + 256 * i + 4 * (lane + 32 * h));
+          c[0] = fmaf(v.x, v.x, c[0]);
+          c[1] = fmaf(v.y, v.y, c[1]);
+          c[2] = fmaf(v.z, v.z, c[2]);
+          c[3] = fmaf(v.w, v.w, c[3]);
         }
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
@@ -211,23 +210,24 @@ struct EpiResidNorm : EpiResid {
       t += __shfl(sw[1], 24);
       // fmaf, not a*b+c: AddNormK rounds this exactly the same way whatever
       // the compiler would contract (trimmed == untrimmed depends on it).
-      const float inv = 1.0F / sqrtf(fmaf(t, 1.0F / 1024, eps));
+      const float inv = 1.0F / sqrtf(fmaf(t, 1.0F / shape::kHidden, eps));
       uint16_t* o = nout + (size_t)(t_base + r) * ldn;
 #pragma unroll
       for (int h = 0; h < 2; ++h)
 #pragma unroll
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < kPer; ++i) {
           const int idx = 256 * i + 4 * (lane + 32 * h);
+          const float4 v = *reinterpret_cast<const float4*>(x + idx);
           const uint2 wv = *reinterpret_cast<const uint2*>(nw + idx);
           const uint16_t w4[4] = {
               (uint16_t)(wv.x & 0xffffu), (uint16_t)(wv.x >> 16),
               (uint16_t)(wv.y & 0xffffu), (uint16_t)(wv.y >> 16)};
-          uint32_t q[4];
-#pragma unroll
-          for (int j = 0; j < 4; ++j)
-            q[j] = F2BfE((v[h][i][j] * inv) * BfToF(w4[j]));
+          const uint32_t q0 = F2BfE((v.x * inv) * BfToF(w4[0])),
+                         q1 = F2BfE((v.y * inv) * BfToF(w4[1])),
+                         q2 = F2BfE((v.z * inv) * BfToF(w4[2])),
+                         q3 = F2BfE((v.w * inv) * BfToF(w4[3]));
           *reinterpret_cast<uint2*>(o + idx) =
-              make_uint2(q[0] | (q[1] << 16), q[2] | (q[3] << 16));
+              make_uint2(q0 | (q1 << 16), q2 | (q3 << 16));
         }
     }
   }
@@ -259,8 +259,9 @@ struct EpiSiluMul {
   }
 };
 
-// qkv GEMM (n = 4096 = [q 2048 | k 1024 | v 1024], one 128-feature tile = one
-// head) with qk-norm + RoPE (+ f16 rounding) fused:
+// qkv GEMM of one attention pass (one 128-feature tile = one head) with qk-norm
+// + RoPE (+ f16 rounding) fused. Pass 0: n = 4096 = [q 2048 | k 1024 | v 1024];
+// a later pass (head_split.hpp): n = 2048, its 16 Q heads only.
 //   heads 0..15  -> Q: qk-norm + RoPE, fp32 into q_out[row][head*128 + d]
 //                   (row stride ldq)
 //   heads 16..23 -> K: qk-norm + RoPE, rounded to f16, into the attention
@@ -281,8 +282,8 @@ struct EpiQkvPrep {
   float* q_out;
   int ldq;  // q_out fp32, or (if q16_out != nullptr) f16(q * 1/sqrt(128))
             // written to q16_out [row][2048] instead
-  float* dbg_k =
-      nullptr;  // optional: fp32 K after norm+RoPE [row][1024] (debug/tests)
+  float* dbg_k = nullptr;  // optional: fp32 K after norm+RoPE [row][kKvWidth]
+                           // (debug/tests)
   const int32_t* row_slot_off;
   const int32_t* row_slots;
   uint16_t* kf;
@@ -299,6 +300,8 @@ struct EpiQkvPrep {
                                         int lane, int tid, int M,
                                         float* lds) const {
     const int sl = lane & 15, hi = lane >> 4, wave = tid >> 5;
+    constexpr int kQ = shape::kPassHeads,          // Q heads of a pass
+        kK = shape::kPassHeads + shape::kKvHeads;  // first V head
     for (int p = 0; p < nwt; ++p) {
       if (p)
         __syncthreads();
@@ -321,7 +324,7 @@ struct EpiQkvPrep {
 #pragma unroll
         for (int i = 0; i < 4; ++i)
           x[i] = lds[r * 128 + lane + 32 * i];
-        if (head < 16) {
+        if (head < kQ) {
           rrc::NormRope(x, q_norm, pos[row], inv_freq, eps, lane);
           if (qf_out) {
             const int qs = q_row_slot[row];
@@ -355,12 +358,13 @@ struct EpiQkvPrep {
           const int s0 = row_slot_off[row], s1 = row_slot_off[row + 1];
           if (s0 == s1)
             continue;
-          const uint32_t h = head < 24 ? head - 16 : head - 24;
-          if (head < 24)
+          const uint32_t h = head < kK ? head - kQ : head - kK;
+          if (head < kK)
             rrc::NormRope(x, k_norm, pos[row], inv_freq, eps, lane);
-          if (dbg_k && head < 24) {
+          if (dbg_k && head < kK) {
             for (int i = 0; i < 4; ++i)
-              dbg_k[(size_t)row * 1024 + h * 128 + lane + 32 * i] = x[i];
+              dbg_k[(size_t)row * shape::kKvWidth + h * 128 + lane + 32 * i] =
+                  x[i];
           }
           uint16_t hv[4];
 #pragma unroll
@@ -379,7 +383,7 @@ struct EpiQkvPrep {
 #pragma unroll
             for (int i = 0; i < 4; ++i) {
               const uint32_t d = lane + 32 * i;
-              if (head < 24)
+              if (head < kK)
                 kf[((size_t)((h * nkt + (slot >> 4)) * 8 + (d >> 4))) * 256 +
                    (slot & 15) * 16 + (d & 15)] = hv[i];
               else {
@@ -617,7 +621,7 @@ inline void GemmResid(const uint16_t* w, const uint16_t* x, float* resid,
   GemmEpi(w, x, tokens, n, k, ldw, ldx, gemm_detail::EpiResid{resid, ldr}, st);
 }
 // GemmResid, then nout[t][:] = bf16 RMSNorm(resid[t]) * nw for every row (n =
-// 1024, k % 64 == 0): bit-identical to GemmResid followed by the row-norm
+// shape::kHidden, k % 64 == 0): bit-identical to GemmResid followed by the row-norm
 // kernel. cnt: one int per 256-token tile, zero on entry (it is left zero).
 inline void GemmResidNorm(const uint16_t* w, const uint16_t* x, float* resid,
                           int tokens, int n, int k, int ldw, int ldx, int ldr,
@@ -633,10 +637,12 @@ inline void GemmGateUpSilu(const uint16_t* w, const uint16_t* x, uint16_t* out,
           gemm_detail::EpiSiluMul{out, ldo}, st,
           gemm_detail::RowMapGateUp{inter});
 }
-inline void GemmQkvPrep(const uint16_t* w, const uint16_t* x, int tokens, int k,
-                        int ldw, int ldx, const gemm_detail::EpiQkvPrep& epi,
+// n: kPass0Rows (pass 0: Q, K, V heads) or kPassWidth (a later pass: Q heads).
+inline void GemmQkvPrep(const uint16_t* w, const uint16_t* x, int tokens, int n,
+                        int k, int ldw, int ldx,
+                        const gemm_detail::EpiQkvPrep& epi,
                         hipStream_t st = 0) {
-  GemmEpi(w, x, tokens, 4096, k, ldw, ldx, epi, st);
+  GemmEpi(w, x, tokens, n, k, ldw, ldx, epi, st);
 }
 inline void Gemm(const uint16_t* w, const uint16_t* x, float* y, int tokens,
                  int n, int k, int ldw, int ldx, int ldy, hipStream_t st = 0) {

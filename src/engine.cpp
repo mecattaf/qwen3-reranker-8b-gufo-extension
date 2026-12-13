@@ -3,29 +3,64 @@
 #include <hip/hip_runtime.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <gufo/ext/safetensors.hpp>
 #include <stdexcept>
 
+#include "src/head_split.hpp"
 #include "src/hip/kernels.hpp"
+#include "src/hip/shape.hpp"
+#include "src/weights_index.hpp"
 
 namespace gufo::models::qwen3_reranker_8b {
 namespace {
 
+// Every shape number comes from src/hip/shape.hpp (8B by default; 0.6B in the
+// QRR8B_SHAPE_06B regression build).
+constexpr int kHidden = shape::kHidden;
+constexpr int kInter = shape::kInter;
+constexpr int kQWidth = shape::kQWidth;
+constexpr int kKvWidth = shape::kKvWidth;
+constexpr int kPasses = shape::kPasses;
+constexpr int kPassWidth = shape::kPassWidth;
 // Row pitches (elements) of the bf16 GEMM operands: k + 64, which keeps
 // consecutive rows off a 2 KB stride
 // (docs/internal/models/qwen3-reranker-0.6b/FORWARD.md, "Layer order"). Weights
 // are repacked with the pitch at load; activations are produced with it.
-constexpr int kLdH = 1024 + 64;  // k = hidden (qkv, gate/up inputs)
-constexpr int kLdQ =
-    2048 + 64;  // k = heads * head_dim (O input, attention context)
-constexpr int kLdI = 3072 + 64;  // k = intermediate (down input)
+constexpr int kLdH = shape::kLdH;  // k = hidden (qkv, gate/up inputs)
+constexpr int kLdQ = shape::kLdQ;  // k = heads * head_dim (O input, context)
+constexpr int kLdI = shape::kLdI;  // k = intermediate (down input)
+
+// Rows of one attention pass's qkv GEMM (head_split.hpp, shape.hpp): pass 0 is
+// [Q 16 heads | K | V] as in-tree, a later pass its own 16 Q heads.
+constexpr int PassRows(int pass) {
+  return pass == 0 ? shape::kPass0Rows : shape::kPassWidth;
+}
+
+// The config must be the shape this engine was compiled for.
+bool ShapeMatchesBuild(const ModelConfig& c, std::string* why) {
+  std::string bad;
+  auto check = [&](const char* what, long long got, long long want) {
+    if (got != want)
+      bad += std::string(bad.empty() ? "" : ", ") + what + " " +
+             std::to_string(got) + " (want " + std::to_string(want) + ")";
+  };
+  check("layers", c.layers, shape::kLayers);
+  check("hidden", c.hidden, shape::kHidden);
+  check("heads", c.heads, shape::kHeads);
+  check("kv_heads", c.kv_heads, shape::kKvHeads);
+  check("head_dim", c.head_dim, shape::kHeadDim);
+  check("intermediate", c.inter, shape::kInter);
+  check("vocab", c.vocab, shape::kVocab);
+  check("tied embeddings", c.tied ? 1 : 0, shape::kTiedHead ? 1 : 0);
+  if (!bad.empty() && why)
+    *why = std::string("unsupported model shape for this engine build (") +
+           shape::kModelName + "): " + bad;
+  return bad.empty();
+}
 
 // HIP errors that leave the device or its context unusable (sticky faults,
 // device gone). The runner reports them as kDeviceLost so the host marks the
@@ -111,8 +146,14 @@ struct Engine::Impl {
   };
   std::vector<LayerW> layers;
   DevBuf<std::uint16_t> embed, final_norm;
+  // Untied head (8B): rows kYes and kNo of lm_head.weight, [yes | no]; the
+  // rest of lm_head.weight is never uploaded. Tied (0.6B build): unused, the
+  // rows are read from embed.
+  DevBuf<std::uint16_t> head_rows;
+  const std::uint16_t* head_yes{nullptr};
+  const std::uint16_t* head_no{nullptr};
   DevBuf<float> inv_freq;
-  std::int32_t kYes{9693}, kNo{2152};
+  std::int32_t kYes{shape::kYesId}, kNo{shape::kNoId};
 
   // activations
   DevBuf<std::int32_t> d_ncnt, d_ids, d_pos, d_last, d_tilepos;
@@ -131,6 +172,7 @@ struct Engine::Impl {
   std::vector<std::pair<const char*, hipEvent_t>> marks;
   std::vector<hipEvent_t> event_pool;
   std::size_t device_bytes{0};
+  std::size_t weight_bytes{0};
 
   hipEvent_t NewEvent() {
     hipEvent_t e;
@@ -208,60 +250,29 @@ void Engine::Impl::UploadRows(DevBuf<std::uint16_t>& dst, std::size_t row0,
 }
 
 void Engine::Impl::LoadWeights(const std::string& dir) {
-  const std::string path = dir + "/model.safetensors";
-  std::ifstream f(path, std::ios::binary);
-  if (!f)
-    throw std::runtime_error("cannot open " + path);
-  // The core reader checks the header (types, shapes, extents, tiling); the
-  // tensor bytes are read from the file below.
-  const std::uint64_t file_size = std::filesystem::file_size(path);
-  std::array<std::byte, safetensors::kLengthBytes> prefix{};
-  f.read(reinterpret_cast<char*>(prefix.data()),
-         static_cast<std::streamsize>(prefix.size()));
-  if (!f)
-    throw std::runtime_error("cannot read " + path);
-  const std::uint64_t hlen = safetensors::HeaderLength(prefix, file_size);
-  std::vector<std::byte> header_bytes(static_cast<std::size_t>(hlen));
-  f.read(reinterpret_cast<char*>(header_bytes.data()),
-         static_cast<std::streamsize>(hlen));
-  if (!f)
-    throw std::runtime_error("cannot read the header of " + path);
-  const safetensors::Header header =
-      safetensors::ParseHeader(header_bytes, file_size);
-  const std::uint64_t base = header.payload_offset;
-
-  struct Info {
-    std::uint64_t b{0}, e{0};
-    std::vector<std::uint64_t> shape;
-  };
-  std::map<std::string, Info> tensors;
-  for (const safetensors::Tensor& t : header.tensors) {
+  // model.safetensors.index.json and its shards (one header parse each), or
+  // the single model.safetensors of the in-tree layout.
+  const WeightsIndex index = WeightsIndex::Open(dir);
+  // The in-tree refusals: every tensor of the checkpoint is BF16, and each
+  // tensor read has its expected shape (all checked before any upload).
+  for (const auto& [name, t] : index.tensors()) {
     if (t.dtype != safetensors::Dtype::kBF16)
-      throw std::runtime_error("tensor " + t.name + " is not BF16");
-    tensors[t.name] = Info{t.begin, t.end, t.shape};
+      throw std::runtime_error("tensor " + name + " is not BF16");
   }
+  if (const std::string why = CheckTensors(index, cfg); !why.empty())
+    throw std::runtime_error(why);
+  TensorReader reader(index);
   std::vector<char> staging;
+  std::vector<char> permuted;
   auto read = [&](const std::string& name,
-                  const std::vector<std::uint64_t>& shape,
-                  std::size_t* elems) -> const char* {
-    auto it = tensors.find(name);
-    if (it == tensors.end())
-      throw std::runtime_error("missing tensor " + name);
-    if (it->second.shape != shape)
-      throw std::runtime_error("unexpected shape for " + name);
-    const std::uint64_t n = it->second.e - it->second.b;
-    staging.resize(n);
-    f.seekg(static_cast<std::streamoff>(base + it->second.b));
-    f.read(staging.data(), static_cast<std::streamsize>(n));
-    if (!f)
-      throw std::runtime_error("short read for " + name);
-    *elems = n / 2;
+                  const std::vector<std::uint64_t>& shape) -> const char* {
+    reader.ReadBf16(name, shape, &staging);
     return staging.data();
   };
   auto put = [&](DevBuf<std::uint16_t>& dst, const std::string& name,
                  const std::vector<std::uint64_t>& shape) {
-    std::size_t e = 0;
-    const char* p = read(name, shape, &e);
+    const char* p = read(name, shape);
+    const std::size_t e = staging.size() / 2;
     dst.Alloc(e);
     device_bytes += e * 2;
     Upload(dst, 0, p, e);
@@ -273,6 +284,26 @@ void Engine::Impl::LoadWeights(const std::string& dir) {
   put(embed, "model.embed_tokens.weight",
       {static_cast<std::uint64_t>(cfg.vocab), H});
   put(final_norm, "model.norm.weight", {H});
+  if (cfg.tied) {
+    head_yes = embed.p + static_cast<std::size_t>(kYes) * H;
+    head_no = embed.p + static_cast<std::size_t>(kNo) * H;
+  } else {
+    // Two rows of lm_head.weight (H bf16 each), read straight from the file.
+    head_rows.Alloc(2 * H);
+    device_bytes += 2 * H * 2;
+    std::vector<char> rows(static_cast<std::size_t>(H) * 2 * 2);
+    reader.ReadRange("lm_head.weight", static_cast<std::uint64_t>(kYes) * H * 2,
+                     H * 2, rows.data());
+    reader.ReadRange("lm_head.weight", static_cast<std::uint64_t>(kNo) * H * 2,
+                     H * 2, rows.data() + H * 2);
+    Upload(head_rows, 0, rows.data(), 2 * H);
+    head_yes = head_rows.p;
+    head_no = head_rows.p + H;
+  }
+  // Query heads in attention-pass order (head_split.hpp): q_proj rows and
+  // o_proj columns permuted per head. The identity at the 0.6B shape.
+  const std::vector<int> order = head_split::Order(cfg.heads, cfg.kv_heads);
+  std::vector<char> qbuf, kbuf, vbuf, stacked;
   layers.resize(static_cast<std::size_t>(cfg.layers));
   for (int l = 0; l < cfg.layers; ++l) {
     const std::string p = "model.layers." + std::to_string(l) + ".";
@@ -283,36 +314,45 @@ void Engine::Impl::LoadWeights(const std::string& dir) {
         {static_cast<std::uint64_t>(cfg.head_dim)});
     put(w.k_norm, p + "self_attn.k_norm.weight",
         {static_cast<std::uint64_t>(cfg.head_dim)});
-    std::size_t e = 0;
     // Linear weights are repacked with row pitch k + 64 (same bytes per row,
     // padding never read).
-    auto put_pitched = [&](DevBuf<std::uint16_t>& dst, const std::string& name,
-                           std::uint64_t rows, std::uint64_t cols,
-                           std::size_t ld) {
-      const char* src = read(name, {rows, cols}, &e);
+    auto alloc_pitched = [&](DevBuf<std::uint16_t>& dst, std::uint64_t rows,
+                             std::size_t ld) {
       dst.Alloc(rows * ld);
       QRR_HIP(hipMemset(dst.p, 0, rows * ld * 2));
       device_bytes += rows * ld * 2;
-      UploadRows(dst, 0, ld, src, rows, cols);
     };
-    put_pitched(w.wo, p + "self_attn.o_proj.weight", H, QW, kLdQ);
-    put_pitched(w.wdown, p + "mlp.down_proj.weight", H, I, kLdI);
-    // Fused projections: exact byte copies of the three (two) matrices, stacked
-    // row-wise (row pitch k + 64).
-    w.wqkv.Alloc((QW + 2 * KW) * kLdH);
-    w.wgu.Alloc(2 * I * kLdH);
-    QRR_HIP(hipMemset(w.wqkv.p, 0, (QW + 2 * KW) * kLdH * 2));
-    QRR_HIP(hipMemset(w.wgu.p, 0, 2 * I * kLdH * 2));
-    device_bytes += (QW + 2 * KW) * kLdH * 2 + 2 * I * kLdH * 2;
-    const char* q = read(p + "self_attn.q_proj.weight", {QW, H}, &e);
-    UploadRows(w.wqkv, 0, kLdH, q, QW, H);
-    const char* kk = read(p + "self_attn.k_proj.weight", {KW, H}, &e);
-    UploadRows(w.wqkv, QW, kLdH, kk, KW, H);
-    const char* vv = read(p + "self_attn.v_proj.weight", {KW, H}, &e);
-    UploadRows(w.wqkv, QW + KW, kLdH, vv, KW, H);
-    const char* g = read(p + "mlp.gate_proj.weight", {I, H}, &e);
+    // O: input columns in stored head order (the context's column order).
+    {
+      const char* src = read(p + "self_attn.o_proj.weight", {H, QW});
+      permuted.resize(staging.size());
+      head_split::PermuteColumnBlocks(src, permuted.data(), H, order,
+                                      static_cast<std::size_t>(cfg.head_dim),
+                                      2);
+      alloc_pitched(w.wo, H, kLdQ);
+      UploadRows(w.wo, 0, kLdQ, permuted.data(), H, QW);
+    }
+    {
+      const char* src = read(p + "mlp.down_proj.weight", {H, I});
+      alloc_pitched(w.wdown, H, kLdI);
+      UploadRows(w.wdown, 0, kLdI, src, H, I);
+    }
+    // Fused projections: exact byte copies of the matrices, stacked row-wise
+    // (row pitch k + 64). qkv rows: [Q of pass 0 | K | V | Q of pass 1 ...]
+    // with the Q rows in stored head order (head_split::StackQkv; the GEMMs
+    // read them at shape::QPassRow). At the 0.6B shape: [Q | K | V], in-tree.
+    alloc_pitched(w.wqkv, QW + 2 * KW, kLdH);
+    alloc_pitched(w.wgu, 2 * I, kLdH);
+    reader.ReadBf16(p + "self_attn.q_proj.weight", {QW, H}, &qbuf);
+    reader.ReadBf16(p + "self_attn.k_proj.weight", {KW, H}, &kbuf);
+    reader.ReadBf16(p + "self_attn.v_proj.weight", {KW, H}, &vbuf);
+    stacked.resize(static_cast<std::size_t>(QW + 2 * KW) * H * 2);
+    head_split::StackQkv(qbuf.data(), kbuf.data(), vbuf.data(), stacked.data(),
+                         cfg.heads, cfg.kv_heads, cfg.head_dim, H, 2);
+    UploadRows(w.wqkv, 0, kLdH, stacked.data(), QW + 2 * KW, H);
+    const char* g = read(p + "mlp.gate_proj.weight", {I, H});
     UploadRows(w.wgu, 0, kLdH, g, I, H);
-    const char* u = read(p + "mlp.up_proj.weight", {I, H}, &e);
+    const char* u = read(p + "mlp.up_proj.weight", {I, H});
     UploadRows(w.wgu, I, kLdH, u, I, H);
   }
   std::vector<float> inv(static_cast<std::size_t>(cfg.head_dim / 2));
@@ -323,6 +363,8 @@ void Engine::Impl::LoadWeights(const std::string& dir) {
   inv_freq.Alloc(inv.size());
   QRR_HIP(
       hipMemcpy(inv_freq.p, inv.data(), inv.size() * 4, hipMemcpyHostToDevice));
+  device_bytes += inv.size() * 4;
+  weight_bytes = device_bytes;
 }
 
 void Engine::Impl::Capacity(int T, int P, const k::AttnPlan& full,
@@ -341,9 +383,10 @@ void Engine::Impl::Capacity(int T, int P, const k::AttnPlan& full,
   grow(d_pos, t);
   grow(d_last, p);
   grow(d_tilepos, p);
-  grow(resid, t * k::kLdR);
-  grow(wide, t * 2048);
-  grow(obuf, t * 1024);
+  // Sizes: shape::scratch (the formulas of the device-memory table).
+  grow(resid, shape::scratch::Resid(t));
+  grow(wide, shape::scratch::Wide(t));  // trimmed layer: fp32 K, V of every row
+  grow(obuf, shape::scratch::Obuf(p));  // trimmed layer: per-pair O / down
   grow(d_zeros, p + 1);
   grow(d_qrs2, trim.q_row_slot.size());
   grow(d_tiles, full.tiles.size());
@@ -353,17 +396,17 @@ void Engine::Impl::Capacity(int T, int P, const k::AttnPlan& full,
   grow(d_rs, full.row_slots.size());
   grow(d_rso2, trim.row_slot_off.size());
   grow(d_rs2, trim.row_slots.size());
-  grow(kf, nkt * 8 * 8 * 256);
-  grow(vf, nkt * 8 * 8 * 256);
-  grow(qf, ntiles * 16 * 8 * 256);
-  grow(xn, t * kLdH);
-  grow(xq, p * kLdH);
-  grow(ctx, t * kLdQ);
-  grow(hbuf, t * kLdI);
+  grow(kf, shape::scratch::KvFrag(nkt));
+  grow(vf, shape::scratch::KvFrag(nkt));
+  grow(qf, shape::scratch::QFrag(ntiles));  // one pass; the passes reuse it
+  grow(xn, shape::scratch::Xn(t));
+  grow(xq, shape::scratch::Xq(p));
+  grow(ctx, shape::scratch::Ctx(t));
+  grow(hbuf, shape::scratch::Hbuf(t));
   grow(d_lyes, p);
   grow(d_lno, p);
   grow(d_margin, p);
-  grow(d_hidden, p * 1024);
+  grow(d_hidden, shape::scratch::Hidden(p));
 }
 
 Status Engine::Impl::Forward(
@@ -475,13 +518,18 @@ Status Engine::Impl::Forward(
   up(d_last, last);
   up(d_tilepos, tilepos);
   // Fragment buffers are zeroed once per batch: pad slots are never written and
-  // V pad slots must be zero.
-  const std::size_t kvn = static_cast<std::size_t>(full.nkt) * 8 * 8 * 256 * 2;
+  // V pad slots must be zero. Every pass writes the same Q slots, so the pad
+  // slots stay zero across passes.
+  const std::size_t kvn =
+      static_cast<std::size_t>(full.nkt) * shape::kKvFragTileElems * 2;
   QRR_HIP(hipMemsetAsync(kf.p, 0, kvn, stream));
   QRR_HIP(hipMemsetAsync(vf.p, 0, kvn, stream));
   QRR_HIP(hipMemsetAsync(
-      qf.p, 0, static_cast<std::size_t>(full.ntiles) * 16 * 8 * 256 * 2,
+      qf.p, 0, static_cast<std::size_t>(full.ntiles) * shape::kQFragTileElems * 2,
       stream));
+  // Layers run (EngineOptions::layers bisects; 0 = all).
+  const int nl = opts.layers > 0 ? std::min(opts.layers, cfg.layers)
+                                 : cfg.layers;
 
   Mark("start");
   k::EmbedGather(resid.p, embed.p, d_ids.p, T, stream);
@@ -490,7 +538,7 @@ Status Engine::Impl::Forward(
                               // this layer's input norm
   const float* delta =
       nullptr;  // pending residual add: only the trimmed last layer (per pair)
-  for (int l = 0; l < cfg.layers; ++l) {
+  for (int l = 0; l < nl; ++l) {
     if (cancelled) {
       QRR_HIP(hipStreamSynchronize(stream));
       if (cancelled()) {
@@ -499,80 +547,99 @@ Status Engine::Impl::Forward(
       }
     }
     LayerW& w = layers[static_cast<std::size_t>(l)];
-    const bool is_trim = opts.last_layer_trim && l == cfg.layers - 1;
+    const bool is_trim = opts.last_layer_trim && l == nl - 1;
     if (!in_norm_done)
       k::AddNorm(resid.p, nullptr, nullptr, w.in_norm.p, xn.p, kLdH, T, cfg.eps,
                  stream);
     in_norm_done = false;
     Mark("norm");
     if (!is_trim) {
-      k::GemmQkvPrep(w.wqkv.p, xn.p, T, kLdH, kLdH, d_pos.p, w.q_norm.p,
-                     w.k_norm.p, inv_freq.p, cfg.eps, d_rso.p, d_rs.p, kf.p,
-                     vf.p, full.nkt, qf.p, d_qrs.p, stream);
-      Mark("gemm_qkv");
-      k::AttentionPacked(nullptr, qf.p, kf.p, vf.p, ctx.p, d_tiles.p,
-                         full.ntiles, full.nkt, kLdQ, stream);
-      Mark("attention");
+      // One qkv GEMM + attention per pass of 16 query heads (head_split.hpp):
+      // pass 0 also writes K and V, every pass reads the same K/V fragments
+      // and writes its 16 heads' context columns. One pass at the 0.6B shape.
+      for (int s = 0; s < kPasses; ++s) {
+        k::GemmQkvPrep(
+            w.wqkv.p + static_cast<std::size_t>(shape::QPassRow(s)) * kLdH,
+            xn.p, T, PassRows(s), kLdH, kLdH, d_pos.p, w.q_norm.p, w.k_norm.p,
+            inv_freq.p, cfg.eps, d_rso.p, d_rs.p, kf.p, vf.p, full.nkt, qf.p,
+            d_qrs.p, stream);
+        Mark("gemm_qkv");
+        k::AttentionPacked(nullptr, qf.p, kf.p, vf.p,
+                           ctx.p + static_cast<std::size_t>(s) * kPassWidth,
+                           d_tiles.p, full.ntiles, full.nkt, kLdQ, stream);
+        Mark("attention");
+      }
       // resid += O projection, then the post-attention norm of the finished
       // rows into xn
-      k::GemmResidNorm(w.wo.p, ctx.p, resid.p, T, 1024, 2048, kLdQ, kLdQ,
+      k::GemmResidNorm(w.wo.p, ctx.p, resid.p, T, kHidden, kQWidth, kLdQ, kLdQ,
                        k::kLdR, d_ncnt.p, w.post_norm.p, xn.p, kLdH, cfg.eps,
                        stream);
       Mark("gemm_o");
-      k::GemmGateUpSilu(w.wgu.p, xn.p, hbuf.p, T, 3072, 1024, kLdH, kLdH, kLdI,
-                        stream);  // silu(gate) * up, bf16
+      k::GemmGateUpSilu(w.wgu.p, xn.p, hbuf.p, T, kInter, kHidden, kLdH, kLdH,
+                        kLdI, stream);  // silu(gate) * up, bf16
       Mark("gemm_gate_up");
-      if (l + 1 < cfg.layers) {  // resid += down projection, then the next
-                                 // layer's input norm into xn
-        k::GemmResidNorm(w.wdown.p, hbuf.p, resid.p, T, 1024, 3072, kLdI, kLdI,
-                         k::kLdR, d_ncnt.p,
+      if (l + 1 < nl) {  // resid += down projection, then the next layer's
+                         // input norm into xn
+        k::GemmResidNorm(w.wdown.p, hbuf.p, resid.p, T, kHidden, kInter, kLdI,
+                         kLdI, k::kLdR, d_ncnt.p,
                          layers[static_cast<std::size_t>(l) + 1].in_norm.p,
                          xn.p, kLdH, cfg.eps, stream);
         in_norm_done = true;
       } else {
-        k::GemmResid(w.wdown.p, hbuf.p, resid.p, T, 1024, 3072, kLdI, kLdI,
-                     k::kLdR, stream);  // resid += down projection
+        k::GemmResid(w.wdown.p, hbuf.p, resid.p, T, kHidden, kInter, kLdI,
+                     kLdI, k::kLdR, stream);  // resid += down projection
       }
       Mark("gemm_down");
     } else {
       // Last layer: K and V for every token, everything else for each pair last
-      // row only.
-      k::Gemm(w.wqkv.p + static_cast<std::size_t>(2048) * kLdH, xn.p, wide.p, T,
-              2048, 1024, kLdH, kLdH, 2048, stream);
+      // row only. K and V rows follow pass 0's Q rows.
+      k::Gemm(w.wqkv.p + static_cast<std::size_t>(kPassWidth) * kLdH, xn.p,
+              wide.p, T, 2 * kKvWidth, kHidden, kLdH, kLdH, 2 * kKvWidth,
+              stream);
       Mark("gemm_qkv");
       QRR_HIP(hipMemsetAsync(
-          kf.p, 0, static_cast<std::size_t>(trim.nkt) * 8 * 8 * 256 * 2,
+          kf.p, 0,
+          static_cast<std::size_t>(trim.nkt) * shape::kKvFragTileElems * 2,
           stream));
       QRR_HIP(hipMemsetAsync(
-          vf.p, 0, static_cast<std::size_t>(trim.nkt) * 8 * 8 * 256 * 2,
+          vf.p, 0,
+          static_cast<std::size_t>(trim.nkt) * shape::kKvFragTileElems * 2,
           stream));
       QRR_HIP(hipMemsetAsync(
-          qf.p, 0, static_cast<std::size_t>(trim.ntiles) * 16 * 8 * 256 * 2,
+          qf.p, 0,
+          static_cast<std::size_t>(trim.ntiles) * shape::kQFragTileElems * 2,
           stream));
-      k::KvPrepFrag(wide.p, 2048, d_pos.p, w.k_norm.p, inv_freq.p, d_rso2.p,
-                    d_rs2.p, kf.p, vf.p, trim.nkt, T, cfg.eps, stream);
+      k::KvPrepFrag(wide.p, 2 * kKvWidth, d_pos.p, w.k_norm.p, inv_freq.p,
+                    d_rso2.p, d_rs2.p, kf.p, vf.p, trim.nkt, T, cfg.eps,
+                    stream);
       Mark("qkv_prep");
       k::GatherRowsBf16(xn.p, d_last.p, xq.p, kLdH, kLdH, P, stream);
       // Q of the P last rows through the same fused epilogue as the other
       // layers (rows own no K/V slots here), so the Q bits are those of an
-      // untrimmed layer.
-      k::GemmQkvPrep(w.wqkv.p, xq.p, P, kLdH, kLdH, d_tilepos.p, w.q_norm.p,
-                     w.k_norm.p, inv_freq.p, cfg.eps, d_zeros.p, d_rs2.p, kf.p,
-                     vf.p, trim.nkt, qf.p, d_qrs2.p, stream);
-      Mark("gemm_qkv");
-      k::AttentionPacked(nullptr, qf.p, kf.p, vf.p, ctx.p, d_tiles2.p,
-                         trim.ntiles, trim.nkt, kLdQ, stream);
-      Mark("attention");
-      k::Gemm(w.wo.p, ctx.p, obuf.p, P, 1024, 2048, kLdQ, kLdQ, 1024, stream);
+      // untrimmed layer; one GEMM + attention per pass, as above.
+      for (int s = 0; s < kPasses; ++s) {
+        k::GemmQkvPrep(
+            w.wqkv.p + static_cast<std::size_t>(shape::QPassRow(s)) * kLdH,
+            xq.p, P, PassRows(s), kLdH, kLdH, d_tilepos.p, w.q_norm.p,
+            w.k_norm.p, inv_freq.p, cfg.eps, d_zeros.p, d_rs2.p, kf.p, vf.p,
+            trim.nkt, qf.p, d_qrs2.p, stream);
+        Mark("gemm_qkv");
+        k::AttentionPacked(nullptr, qf.p, kf.p, vf.p,
+                           ctx.p + static_cast<std::size_t>(s) * kPassWidth,
+                           d_tiles2.p, trim.ntiles, trim.nkt, kLdQ, stream);
+        Mark("attention");
+      }
+      k::Gemm(w.wo.p, ctx.p, obuf.p, P, kHidden, kQWidth, kLdQ, kLdQ, kHidden,
+              stream);
       Mark("gemm_o");
       k::AddNorm(resid.p, d_last.p, obuf.p, w.post_norm.p, xn.p, kLdH, P,
                  cfg.eps, stream);
       Mark("norm");
-      k::GemmGateUpSilu(w.wgu.p, xn.p, hbuf.p, P, 3072, 1024, kLdH, kLdH, kLdI,
-                        stream);
+      k::GemmGateUpSilu(w.wgu.p, xn.p, hbuf.p, P, kInter, kHidden, kLdH, kLdH,
+                        kLdI, stream);
       Mark("gemm_gate_up");
-      k::Gemm(w.wdown.p, hbuf.p, obuf.p, P, 1024, 3072, kLdI, kLdI, 1024,
-              stream);
+      k::Gemm(w.wdown.p, hbuf.p, obuf.p, P, kHidden, kInter, kLdI, kLdI,
+              kHidden, stream);
       Mark("gemm_down");
       delta = obuf.p;  // indexed by pair
     }
@@ -583,11 +650,9 @@ Status Engine::Impl::Forward(
   }
   // Only the trimmed last layer leaves a pending per-pair residual delta for
   // the head; every other layer has already added its projections to resid.
-  k::Head(resid.p, d_last.p, delta, final_norm.p,
-          embed.p + static_cast<std::size_t>(kYes) * 1024,
-          embed.p + static_cast<std::size_t>(kNo) * 1024, d_lyes.p, d_lno.p,
-          d_margin.p, hidden != nullptr ? d_hidden.p : nullptr, P, cfg.eps,
-          stream);
+  k::Head(resid.p, d_last.p, delta, final_norm.p, head_yes, head_no, d_lyes.p,
+          d_lno.p, d_margin.p, hidden != nullptr ? d_hidden.p : nullptr, P,
+          cfg.eps, stream);
   Mark("head");
   std::vector<float> ly(static_cast<std::size_t>(P)),
       ln(static_cast<std::size_t>(P)), mg(static_cast<std::size_t>(P));
@@ -599,7 +664,7 @@ Status Engine::Impl::Forward(
                          hipMemcpyDeviceToHost, stream));
   if (hidden != nullptr) {
     QRR_HIP(hipMemcpyAsync(hidden, d_hidden.p,
-                           static_cast<std::size_t>(P) * 1024 * 4,
+                           static_cast<std::size_t>(P) * kHidden * 4,
                            hipMemcpyDeviceToHost, stream));
   }
   QRR_HIP(hipStreamSynchronize(stream));
@@ -627,9 +692,23 @@ std::unique_ptr<Engine> Engine::Create(const std::string& model_dir,
     if (!ReadModelConfig(model_dir, &impl->cfg, err))
       return nullptr;
     std::string why;
-    if (!SupportedShape(impl->cfg, &why)) {
+    if (!ShapeMatchesBuild(impl->cfg, &why)) {
       if (err)
         *err = why;
+      return nullptr;
+    }
+    head_split::Require(impl->cfg.heads, impl->cfg.kv_heads);
+    // The yes/no ids: 1_LogitScore/config.json when present, which must name
+    // the ids the head reads.
+    int yes = shape::kYesId, no = shape::kNoId;
+    bool present = false;
+    if (!ReadLogitScoreIds(model_dir, &yes, &no, &present, err))
+      return nullptr;
+    if (yes != shape::kYesId || no != shape::kNoId) {
+      if (err)
+        *err = "1_LogitScore/config.json names token ids " +
+               std::to_string(yes) + " / " + std::to_string(no) +
+               "; this engine reads 9693 (yes) / 2152 (no)";
       return nullptr;
     }
     QRR_HIP(hipStreamCreate(&impl->stream));
@@ -652,7 +731,7 @@ Status Engine::Score(const std::vector<std::vector<std::int32_t>>& seqs,
     out->assign(seqs.size(), PairScore{});
     m.hidden_rows.clear();
     if (m.opts.dump_hidden)
-      m.hidden_rows.resize(seqs.size() * 1024);
+      m.hidden_rows.resize(seqs.size() * kHidden);
     for (std::size_t i = 0; i < seqs.size(); ++i) {
       if (seqs[i].empty()) {
         if (err)
@@ -719,7 +798,8 @@ Status Engine::Score(const std::vector<std::vector<std::int32_t>>& seqs,
       }
       const Status st = m.Forward(
           batch, cancelled, out->data() + i,
-          m.opts.dump_hidden ? m.hidden_rows.data() + i * 1024 : nullptr, err,
+          m.opts.dump_hidden ? m.hidden_rows.data() + i * kHidden : nullptr,
+          err,
           static_cast<int>(shared_prefix));
       if (st != Status::kOk)
         return st;
@@ -755,6 +835,15 @@ const std::vector<float>& Engine::HiddenRows() const {
 }
 std::size_t Engine::DeviceBytes() const {
   return impl_->device_bytes;
+}
+std::size_t Engine::WeightBytes() const {
+  return impl_->weight_bytes;
+}
+void Engine::SetOptions(const EngineOptions& opts) {
+  impl_->opts = opts;
+}
+const EngineOptions& Engine::options() const {
+  return impl_->opts;
 }
 
 }  // namespace gufo::models::qwen3_reranker_8b

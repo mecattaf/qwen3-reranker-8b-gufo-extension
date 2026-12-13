@@ -87,7 +87,20 @@
       ],
       "role": "test"
     },
+    "qwen3_reranker_8b_plan_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
     "qwen3_reranker_8b_engine_test": {
+      "requires": [
+        "hip",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_engine06b_test": {
       "requires": [
         "hip",
         "testing"
@@ -139,6 +152,11 @@
     {
       "target": "qwen3_reranker_8b_config_test",
       "ctest": "qwen3_reranker_8b\\.config",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_plan_test",
+      "ctest": "qwen3_reranker_8b\\.plan",
       "check_pr": true
     }
   ],

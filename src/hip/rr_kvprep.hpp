@@ -3,7 +3,7 @@
 // arithmetic into GemmQkvPrep).
 //
 // For every packed row r (fp32 projections K at ksrc[r*ld_kv + h*128 + d], V
-// at ksrc[r*ld_kv + 1024 + h*128 + d]):
+// at ksrc[r*ld_kv + kKvWidth + h*128 + d], kKvWidth = 1024):
 //
 //   K: qk-norm + RoPE exactly as rrc::NormRope (one wave per (row, head),
 //      lane owns d = lane + 32 i), rounded to f16
@@ -39,8 +39,9 @@ __device__ __forceinline__ size_t VfIndex(uint32_t h, uint32_t nkt,
   return ((size_t)((h * 8 + (d >> 4)) * nkt + (slot >> 4))) * 256 +
          (d & 15) * 16 + m;
 }
-// grid = rows, block = 256 (8 waves = 8 kv heads). pos[r] = RoPE position of
-// row r. row_slot_off has rows+1 entries.
+// grid = rows, block = 256 (8 waves = the 8 kv heads). pos[r] = RoPE position
+// of row r. row_slot_off has rows+1 entries.
+static_assert(shape::kKvHeads * 32 == 256);
 __global__ __launch_bounds__(256) void KvPrepFragKernel(
     const float* __restrict__ ksrc, int ld_kv, const int32_t* __restrict__ pos,
     const uint16_t* __restrict__ k_norm, const float* __restrict__ inv_freq,
@@ -57,7 +58,7 @@ __global__ __launch_bounds__(256) void KvPrepFragKernel(
 #pragma unroll
   for (int i = 0; i < 4; ++i) {
     x[i] = ks[lane + 32 * i];
-    v[i] = ks[1024 + lane + 32 * i];
+    v[i] = ks[shape::kKvWidth + lane + 32 * i];
   }
   rrc::NormRope(x, k_norm, pos[r], inv_freq, eps, lane);
   uint16_t kh[4], vh[4];
