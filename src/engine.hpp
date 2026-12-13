@@ -19,7 +19,7 @@ namespace gufo::models::qwen3_reranker_8b {
 // The runner uses the defaults. The tests and the bench change them to check
 // that every setting returns the same bits, and to time the stages.
 struct EngineOptions {
-  // Tokens per forward; a longer sequence runs alone. 8B: 16,384 (about 80 KB
+  // Tokens per forward; a longer sequence runs alone. 8B: 16,384 (about 65 KB
   // of scratch per token); 0.6B build: the in-tree 49,152.
   int max_batch_tokens{shape::kDefaultBatchTokens};
   // Attention key slots per forward (2 KiB of K and 2 KiB of V each). Every
