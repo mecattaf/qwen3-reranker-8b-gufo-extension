@@ -1,0 +1,7 @@
+job rr8b-url-smoke-q8 start 2026-12-13T08:36:11Z lane=gpu payload=$KIT/payloads/rr8b-q8-url-smoke.sh max=900 need=18GiB wait=3600s
+waiting: the lane is in use (08:36:31Z)
+admitted: slot=gpu need=18GiB running cpu jobs=0GiB device share=0GiB at 08:39:38Z
+default rc=0
+qwen3-reranker-8b [(0, 0.9599), (2, 0.0001), (1, 0.0)]
+q8 rc=0
+qwen3-reranker-8b-q8 [(0, 0.9597), (2, 0.0001), (1, 0.0)]

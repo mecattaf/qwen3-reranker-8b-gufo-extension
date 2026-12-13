@@ -1,0 +1,148 @@
+WARNING: https://github.com/mecattaf/qwen3-reranker-8b-gufo-extension@2a1bd07507819a1a76dc84467fc971243502891f has not been validated by the Gufo maintainers.
+It may contain malicious code, which runs while it builds and in every
+gufo command that loads it. Review the source before continuing.
+loading initial cache file $WORK/sdk/gufo-0.41.0-sdk/lib/gufo/sdk/profile.cmake
+-- The C compiler identification is GNU 16.2.0
+-- The CXX compiler identification is GNU 16.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /nix/store/r5ri78axx1qggkjq3vawywlzglg70b5w-gcc-wrapper-16.2.0/bin/gcc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /nix/store/r5ri78axx1qggkjq3vawywlzglg70b5w-gcc-wrapper-16.2.0/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Found ICU: /nix/store/i8jf1bw06qbvb9w7apkz1zy796fnyizw-icu4c-78.3-dev/include (found version "78.3") found components: uc i18n
+-- gufo: unshipped discovered extension qwen3_reranker_8b
+-- gufo: extension mode=discovery; included=[qwen3_reranker_8b]; excluded=[]
+-- The HIP compiler identification is Clang 24.0.0
+-- Detecting HIP compiler ABI info
+-- Detecting HIP compiler ABI info - done
+-- Check for working HIP compiler: /nix/store/92bpbb2rmrkszhw83x63x7qzj9jsz324-rocm-toolchain/bin/clang - skipped
+-- Detecting HIP compile features
+-- Detecting HIP compile features - done
+-- Configuring done (4.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: $STORE/.staging/build
+[0/2] Re-checking globbed directories...
+[1/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$STORE/.staging/source/src/q8/q8_quantize.cpp.o
+[2/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$STORE/.staging/source/src/prompt.cpp.o
+[3/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$STORE/.staging/source/src/config.cpp.o
+[4/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$STORE/.staging/source/src/runner.cpp.o
+[5/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$STORE/.staging/source/src/extension.cpp.o
+[6/18] Building CXX object CMakeFiles/gufo_ext_module_qwen3_reranker_8b.dir/extensions/gufo_ext_module_qwen3_reranker_8b/module.cpp.o
+[7/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$STORE/.staging/source/src/q8/engine_q8_weights.cpp.o
+[8/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$STORE/.staging/source/src/provider.cpp.o
+[9/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$STORE/.staging/source/src/probe.cpp.o
+[10/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$STORE/.staging/source/src/q8/engine_q8.cpp.o
+[11/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$STORE/.staging/source/src/weights_index.cpp.o
+[12/18] Linking CXX static library extensions/build/qwen3_reranker_8b/build/libgufo_qwen3_reranker_8b.a
+[13/18] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$STORE/.staging/source/src/engine.cpp.o
+[14/18] Building HIP object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$STORE/.staging/source/src/q8/ops.hip.o
+[15/18] Building HIP object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$STORE/.staging/source/src/hip/kernels.hip.o
+In file included from $STORE/.staging/source/src/hip/kernels.hip:20:
+$STORE/.staging/source/src/hip/rr_attn.hpp:186:21: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+  186 |                   : (v16h){};
+      |                     ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:199:15: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+  199 |       qf[c] = (v16h){};
+      |               ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:295:23: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+  295 |         pf[h] = isd ? (v16h){} : pu.f;
+      |                       ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:117:74: warning: unused parameter 'ntiles' [-Wunused-parameter]
+  117 |     uint16_t* __restrict__ out, const Tile* __restrict__ tiles, uint32_t ntiles,
+      |                                                                          ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:397:5: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::AttnKernelL<2, 2>' requested here
+  397 |     AttnKernelL<TPB, 2><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
+      |     ^
+$STORE/.staging/source/src/hip/kernels.hip:250:8: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::LaunchAttnL<2>' requested here
+  250 |   rra::LaunchAttnL(
+      |        ^
+In file included from $STORE/.staging/source/src/hip/kernels.hip:20:
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:400:5: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::AttnKernelL<2, 1>' requested here
+  400 |     AttnKernelL<TPB, 1><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
+      |     ^
+$STORE/.staging/source/src/hip/kernels.hip:250:8: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::LaunchAttnL<2>' requested here
+  250 |   rra::LaunchAttnL(
+      |        ^
+In file included from $STORE/.staging/source/src/hip/kernels.hip:20:
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:403:5: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::AttnKernelL<2, 0>' requested here
+  403 |     AttnKernelL<TPB, 0><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
+      |     ^
+$STORE/.staging/source/src/hip/kernels.hip:250:8: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::LaunchAttnL<2>' requested here
+  250 |   rra::LaunchAttnL(
+      |        ^
+In file included from $STORE/.staging/source/src/hip/kernels.hip:21:
+$STORE/.staging/source/src/hip/rr_gemm.hpp:177:5: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+  177 |     for (int r = wave; r < nrows; r += 8) {
+      |     ^
+9 warnings generated when compiling for gfx1151.
+ld.lld: warning: source/src/hip/rr_gemm.hpp:177:5: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+In file included from $STORE/.staging/source/src/hip/kernels.hip:20:
+$STORE/.staging/source/src/hip/rr_attn.hpp:186:21: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+  186 |                   : (v16h){};
+      |                     ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:199:15: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+  199 |       qf[c] = (v16h){};
+      |               ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:295:23: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+  295 |         pf[h] = isd ? (v16h){} : pu.f;
+      |                       ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:117:74: warning: unused parameter 'ntiles' [-Wunused-parameter]
+  117 |     uint16_t* __restrict__ out, const Tile* __restrict__ tiles, uint32_t ntiles,
+      |                                                                          ^
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:397:5: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::AttnKernelL<2, 2>' requested here
+  397 |     AttnKernelL<TPB, 2><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
+      |     ^
+$STORE/.staging/source/src/hip/kernels.hip:250:8: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::LaunchAttnL<2>' requested here
+  250 |   rra::LaunchAttnL(
+      |        ^
+In file included from $STORE/.staging/source/src/hip/kernels.hip:20:
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:400:5: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::AttnKernelL<2, 1>' requested here
+  400 |     AttnKernelL<TPB, 1><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
+      |     ^
+$STORE/.staging/source/src/hip/kernels.hip:250:8: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::LaunchAttnL<2>' requested here
+  250 |   rra::LaunchAttnL(
+      |        ^
+In file included from $STORE/.staging/source/src/hip/kernels.hip:20:
+$STORE/.staging/source/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  228 |           (uint32_t)(j * 32 + 31) > __builtin_amdgcn_readfirstlane(t.pos0) ||
+      |           ~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+$STORE/.staging/source/src/hip/rr_attn.hpp:403:5: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::AttnKernelL<2, 0>' requested here
+  403 |     AttnKernelL<TPB, 0><<<dim3(ntiles / TPB, kKvH), 64 * TPB, 0, st>>>(
+      |     ^
+$STORE/.staging/source/src/hip/kernels.hip:250:8: note: in instantiation of function template specialization 'gufo::models::qwen3_reranker_8b::rra::LaunchAttnL<2>' requested here
+  250 |   rra::LaunchAttnL(
+      |        ^
+8 warnings generated when compiling for host.
+[16/18] Linking HIP static library extensions/build/qwen3_reranker_8b/build/libgufo_qwen3_reranker_8b_hip.a
+[17/18] Linking HIP shared module extension-modules/gufo-ext-qwen3_reranker_8b.so
+Installed qwen3_reranker_8b 0.2.0 (https://github.com/mecattaf/qwen3-reranker-8b-gufo-extension@2a1bd07507819a1a76dc84467fc971243502891f)
+install rc=0 seconds=14

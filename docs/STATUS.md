@@ -73,7 +73,7 @@ are the BF16 engine's (release 0.1.0) and are unchanged.
 | All thirteen manifest targets build against Gufo v0.41.0; CPU suite (probe, config, prompt, plan, q8_quantize, q8_weights) passes, cpuref skips without the model | compiled, cpu-tested |
 | Registry PR 86 (`qwen3_reranker_q8`, 0.6B) shares no provider id, key or model id with this extension | checked read-only against its manifest at the PR's head |
 | Batch size of the Q8 engine: one pair per forward is 1.41 times faster than 8,192-token batches on the 81 pairs | measured; not acted on in this release (the packed default is what G2q and G4 measured) |
-| By-URL install of the tagged 0.2.0 commit, one request on the default and one with `q8_0` | see the registry pull request (run after the tag) |
+| By-URL install of the tagged 0.2.0 commit (2a1bd07) into an empty store; through it, one `/v1/rerank` request on the default (`qwen3-reranker-8b`, BF16) and one with `q8_0` (`qwen3-reranker-8b-q8`), relevant document first in both | measured after the tag (`evidence/url-smoke-q8-20261213/`; this row and that directory are not in the tagged tree) |
 | Serving by model id; Gufo versions other than 0.41.0 | not run |
 
 ### Q8-rounded CPU reference

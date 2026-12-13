@@ -1,0 +1,3 @@
+ready=1 after 3.0 s
+VmHWM:	 1557748 kB
+VmRSS:	  296996 kB

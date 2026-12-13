@@ -1,0 +1,1 @@
+{"model":"qwen3-reranker-8b-q8","object":"list","usage":{"prompt_tokens":261,"total_tokens":261},"results":[{"index":0,"relevance_score":0.95967287},{"index":2,"relevance_score":0.00010902273},{"index":1,"relevance_score":7.0475767e-06}]}

@@ -1,0 +1,2 @@
+installed.json
+qwen3_reranker_8b

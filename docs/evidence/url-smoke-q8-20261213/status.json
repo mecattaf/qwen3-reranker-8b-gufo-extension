@@ -1,0 +1,10 @@
+{
+ "step": "rr8b-url-smoke-q8",
+ "rc": 0,
+ "started": "2026-12-13T08:36:11Z",
+ "ended": "2026-12-13T08:39:49Z",
+ "peak_gtt": 15774437376,
+ "min_avail_kib": 112748484,
+ "contention": false,
+ "note": "payload finished"
+}
