@@ -218,11 +218,6 @@ void Ffn(int n) {
          ProjectionError(wd, h, y, n, H, F, 41), 1e-5);
 }
 
-float Round16(float x) { return float(static_cast<_Float16>(x)); }
-
-// Causal attention at position 0 of one sequence, 32 query heads over 8 KV
-// heads, no gate; the cache pointers alias the chunk as the forward pass
-
 // Weights made by the at-load quantizer from BF16-valued data, so the whole
 // path is checked: quantizer bytes -> device kernels -> CPU double dot of the
 // dequantized weights.

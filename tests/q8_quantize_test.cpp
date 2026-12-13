@@ -127,8 +127,8 @@ int main() try {
   std::copy(serial.begin(), serial.begin() + few_ref.size(), few_ref.begin());
   Expect(few == few_ref, "more threads than rows");
 
-  // Dequantize round trip: |x - deq| <= d / 2 per value (plus the fp16 error
-  // of d on the largest codes, bounded by 127 * 2^-11 * d).
+  // Dequantize round trip: |x - deq| within half a step plus the binary16
+  // error of d on the largest codes.
   std::vector<float> back(n);
   q::DequantizeQ8Rows(got.data(), n, back.data());
   bool within = true;
@@ -141,7 +141,10 @@ int main() try {
     for (std::size_t j = 0; j < 32; ++j) {
       amax = std::max(amax, std::fabs(values[b * 32 + j]));
     }
-    const double bound = std::max(amax / 127.0 * (0.5 + 127 * 4.9e-4), 1e-12);
+    // Rounding of x/d (half a step) plus the binary16 error of d times the
+    // code (relative 2^-11 for normals, absolute 2^-25 for subnormals).
+    const double d_true = amax / 127.0;
+    const double bound = d_true * 0.5 + 127 * std::max(d_true * 4.9e-4, 3.0e-8) + 1e-12;
     for (std::size_t j = 0; j < 32; ++j) {
       const double e = std::fabs(double(values[b * 32 + j]) - back[b * 32 + j]);
       worst = std::max(worst, d > 0 ? e / bound : 0.0);
