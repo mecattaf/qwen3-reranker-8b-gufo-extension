@@ -24,6 +24,16 @@ manifest and lock-file shape, `extension.cmake`) follows
 `twstagg/qwen3-embedding-gufo-extension` at `6311256`, which already moved the
 same engine out of tree.
 
+## Shared Q8_0 code (`src/q8/`)
+
+`src/q8/ops.hip`, `ops.hpp` and `q8_prefill.hpp` come from the
+qwen3-embedding-8b extension at v0.2.0 (`0b2f6e0`, MIT), which adapts
+`gufo-org/lfm3-gufo-extension` at `23efc07` (MIT, Copyright (c) 2026 gufo
+contributors); only namespace, include paths and header guards changed.
+`src/q8/q8_quantize.{hpp,cpp}` come from `mecattaf/reax-gufo-extension` at
+`ca57f02` (MIT); it follows ggml's `quantize_row_q8_0_ref` (MIT, Copyright (c)
+2023-2026 The ggml authors). `src/q8/README.md` has the details.
+
 ## Test passages
 
 `tests/goldens/**/pairs.json` hold verbatim sections of Gufo's MIT-licensed

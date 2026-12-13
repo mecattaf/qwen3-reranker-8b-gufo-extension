@@ -14,6 +14,7 @@ gufo_extension_target(
     src/prompt.cpp
     src/weights_index.cpp
     src/extension.cpp
+    src/q8/q8_quantize.cpp
   LINK_LIBRARIES
     gufo_ext_runtime
     gufo::qwen_family
@@ -34,7 +35,7 @@ gufo_extension_target(
     hip::host
 )
 if(TARGET gufo_qwen3_reranker_8b_hip)
-  gufo_extension_hip_sources(gufo_qwen3_reranker_8b_hip SOURCES src/hip/kernels.hip)
+  gufo_extension_hip_sources(gufo_qwen3_reranker_8b_hip SOURCES src/hip/kernels.hip src/q8/ops.hip)
 endif()
 
 foreach(target IN ITEMS gufo_qwen3_reranker_8b gufo_qwen3_reranker_8b_hip)
@@ -45,6 +46,7 @@ foreach(target IN ITEMS gufo_qwen3_reranker_8b gufo_qwen3_reranker_8b_hip)
 endforeach()
 
 set(_qwen3_reranker_8b_goldens "${GUFO_EXTENSION_BUILD_ROOT}/tests/goldens")
+set(_qwen3_reranker_8b_fixtures "${GUFO_EXTENSION_BUILD_ROOT}/tests/fixtures")
 
 # CPU tests: no GPU, no model needed. Labelled `cpu` so the CPU lane
 # (-L cpu -LE 'gpu|hip|npu') runs them; model-dependent checks exit 77 (skipped)
@@ -72,6 +74,22 @@ _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_prompt_test tests/prompt_test.cpp 
 # weights index, device-memory table; with QWEN3_RERANKER_8B_MODEL the real
 # shard headers (no tensor data).
 _qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_plan_test tests/plan_test.cpp plan)
+
+# Shared Q8_0 at-load quantizer (src/q8, see src/q8/README.md): CPU test against
+# a fixture in the ggml layout.
+gufo_extension_target(
+  NAME qwen3_reranker_8b_q8_quantize_test
+  SOURCES tests/q8_quantize_test.cpp
+  LINK_LIBRARIES gufo_qwen3_reranker_8b gufo_ext_runtime gufo_ext_core
+)
+if(TARGET qwen3_reranker_8b_q8_quantize_test)
+  target_compile_definitions(qwen3_reranker_8b_q8_quantize_test PRIVATE
+    "QWEN3_RERANKER_8B_FIXTURE_DIR=\"${_qwen3_reranker_8b_fixtures}\"")
+  add_test(NAME qwen3_reranker_8b.q8_quantize COMMAND qwen3_reranker_8b_q8_quantize_test)
+  set_tests_properties(qwen3_reranker_8b.q8_quantize PROPERTIES
+    LABELS "qwen3_reranker_8b;cpu"
+    SKIP_RETURN_CODE 77)
+endif()
 
 # Test oracle, never shipped: an fp32 CPU forward of the real checkpoint in the
 # engine's layout (shards, head split, untied head) on two r8b pairs against
@@ -118,6 +136,21 @@ if(TARGET qwen3_reranker_8b_engine_test)
   set_tests_properties(qwen3_reranker_8b.engine PROPERTIES
     LABELS "qwen3_reranker_8b;gpu;hip;gfx1151;quality;external-model"
     RESOURCE_LOCK qwen3_reranker_8b_model
+    SKIP_RETURN_CODE 77)
+endif()
+
+# Device test of the shared Q8_0 kernels (src/q8/ops.hip) and the quantizer
+# that feeds them. GPU lane only; no model needed.
+gufo_extension_target(
+  NAME qwen3_reranker_8b_q8_ops_hip_test
+  SOURCES tests/q8_ops_hip_test.cpp
+  LINK_LIBRARIES gufo_qwen3_reranker_8b_hip gufo_qwen3_reranker_8b
+                 gufo_ext_runtime gufo_ext_core gufo_ext_hip hip::host
+)
+if(TARGET qwen3_reranker_8b_q8_ops_hip_test)
+  add_test(NAME qwen3_reranker_8b.q8_ops COMMAND qwen3_reranker_8b_q8_ops_hip_test)
+  set_tests_properties(qwen3_reranker_8b.q8_ops PROPERTIES
+    LABELS "qwen3_reranker_8b;gpu;hip;gfx1151"
     SKIP_RETURN_CODE 77)
 endif()
 

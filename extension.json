@@ -119,6 +119,19 @@
         "testing"
       ],
       "role": "test"
+    },
+    "qwen3_reranker_8b_q8_quantize_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_q8_ops_hip_test": {
+      "requires": [
+        "hip",
+        "testing"
+      ],
+      "role": "test"
     }
   },
   "production_paths": {
@@ -163,6 +176,11 @@
     {
       "target": "qwen3_reranker_8b_plan_test",
       "ctest": "qwen3_reranker_8b\\.plan",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_q8_quantize_test",
+      "ctest": "qwen3_reranker_8b\\.q8_quantize",
       "check_pr": true
     }
   ],
