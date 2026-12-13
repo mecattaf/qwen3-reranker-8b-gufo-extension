@@ -86,7 +86,7 @@ rounding (reference against Q8-rounded reference) from an error of the engine
 | Device memory: weights, peak GTT, server RSS | not run; assumed from the code 8.03 GiB of weights and 2.61 GiB of scratch, about 10.6 GiB plus the HIP context | weights 14.26 GiB, peak GTT 16.93 GB, server RSS 0.30 GB (1.56 GB peak while loading) |
 | Throughput, 8 pairs of about 300 tokens | not run; expected slower than BF16 | 1,527 to 1,674 tokens per second |
 | Throughput, 40-document query t00 | not run; expected slower than BF16 | 2,057 to 2,239 tokens per second (with the shared prefix, which the Q8 engine does not use) |
-| Diagnostic: Q8-rounded FP32 reference (CPU) against the FP32 reference | not run (see `docs/STATUS.md` for the state of the capture) | |
+| Diagnostic: Q8-rounded FP32 reference (CPU, all 81 pairs) against the FP32 reference | abs(dmargin) mean 0.0491, median 0.0407, p99 0.1629, max 0.1724 (t00-d28), 2 pairs above 0.15, top-1 6 of 6, tau mean 0.9891 (min 0.9556): above G1 (mean 0.030, pair 0.15, p99 0.10), inside G1r. Measured on the CPU, `tests/goldens/r8b-q8round/`; not a gate and no limit was moved by it | |
 | Diagnostic: Q8 engine against the Q8-rounded reference | not run | |
 
 ## Results (BF16 engine, release 0.1.0)

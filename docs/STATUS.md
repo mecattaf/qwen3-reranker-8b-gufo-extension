@@ -66,13 +66,21 @@ are the BF16 engine's (release 0.1.0) and are unchanged.
 | G1, G1r, G2q (limit 0.002), cancellation on the r8b set with the Q8 engine | not run |
 | G4 on `/v1/rerank` and `/v2/rerank` with `--qwen3-reranker-8b-weights q8_0`; `/v1/models` showing `qwen3-reranker-8b-q8` | not run |
 | Memory (weights 8.03 GiB, scratch 2.61 GiB, about 10.6 GiB plus the HIP context), load seconds and tokens per second of Q8 against BF16 | assumed from the code (memory); not run (load, speed) |
-| Diagnostic: FP32 official-code reference with the seven linears rounded through Q8_0 (`--q8-linears`), margins in `tests/goldens/r8b-q8round/` | see below |
+| Diagnostic: FP32 official-code reference with the seven linears rounded through Q8_0 (`--q8-linears`), margins in `tests/goldens/r8b-q8round/` | measured on the CPU (see below); not a gate |
 | By-URL install of the tagged 0.2.0 commit and one request on the default | not run (needs the tag) |
 | Default of 0.2.0 (`kQ8Default`) | decided by the rule in `docs/QUALITY.md` after the device job; the constants are `true` and `true` in this commit, which is not a result |
 
 ### Q8-rounded CPU reference
 
-Launched through the kit's CPU lane after the weights were warmed; not finished at this commit. The next commit records the outcome.
+Run once through the kit's CPU lane (`rr8b-q8-ref`, all 81 pairs, 1,160 s wall;
+the FP32 capture had taken 977 s, under the 40-minute rule): measured on the
+CPU, stored in `tests/goldens/r8b-q8round/`. Against the FP32 reference the
+rounding alone gives abs(dmargin) mean 0.0491, p99 0.1629, max 0.1724 (2 pairs
+above 0.15), top-1 6 of 6, Kendall tau mean 0.9891, min 0.9556. That exceeds
+G1 (mean `<= 0.030`, every pair `<= 0.15`) and sits inside G1r, so by the
+default rule of `docs/QUALITY.md` the likely outcome is a Q8 form that is
+opt-in (`kQ8Default = false`) unless the device job shows otherwise. The
+gates are not changed by this capture (they were written first).
 
 ### Decisions of the integration round
 
