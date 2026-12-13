@@ -126,6 +126,12 @@
       ],
       "role": "test"
     },
+    "qwen3_reranker_8b_q8_weights_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
     "qwen3_reranker_8b_q8_ops_hip_test": {
       "requires": [
         "hip",
@@ -181,6 +187,11 @@
     {
       "target": "qwen3_reranker_8b_q8_quantize_test",
       "ctest": "qwen3_reranker_8b\\.q8_quantize",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_q8_weights_test",
+      "ctest": "qwen3_reranker_8b\\.q8_weights",
       "check_pr": true
     }
   ],

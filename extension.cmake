@@ -15,16 +15,19 @@ gufo_extension_target(
     src/weights_index.cpp
     src/extension.cpp
     src/q8/q8_quantize.cpp
+    src/q8/engine_q8_weights.cpp
   LINK_LIBRARIES
     gufo_ext_runtime
     gufo::qwen_family
 )
 
-# The engine, runner and provider registration (HIP only).
+# The engines (BF16, and Q8_0 in src/q8/engine_q8.cpp), runner and provider
+# registration (HIP only).
 gufo_extension_target(
   NAME gufo_qwen3_reranker_8b_hip
   SOURCES
     src/engine.cpp
+    src/q8/engine_q8.cpp
     src/runner.cpp
     src/provider.cpp
   LINK_LIBRARIES
@@ -90,6 +93,11 @@ if(TARGET qwen3_reranker_8b_q8_quantize_test)
     LABELS "qwen3_reranker_8b;cpu"
     SKIP_RETURN_CODE 77)
 endif()
+
+# The Q8_0 engine's host side (src/q8/engine_q8_weights.hpp) on synthetic
+# checkpoints: the quantized linears, the BF16 embedding, the exact norms, the
+# refusals and the batch packing. No GPU, no model.
+_qwen3_reranker_8b_cpu_test(qwen3_reranker_8b_q8_weights_test tests/q8_weights_test.cpp q8_weights)
 
 # Test oracle, never shipped: an fp32 CPU forward of the real checkpoint in the
 # engine's layout (shards, head split, untied head) on two r8b pairs against

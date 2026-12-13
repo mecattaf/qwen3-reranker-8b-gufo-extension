@@ -34,6 +34,13 @@ contributors); only namespace, include paths and header guards changed.
 `ca57f02` (MIT); it follows ggml's `quantize_row_q8_0_ref` (MIT, Copyright (c)
 2023-2026 The ggml authors). `src/q8/README.md` has the details.
 
+`src/q8/engine_q8.{hpp,cpp}` (the Q8_0 engine) adapt that extension's
+`src/hip/encoder_runtime.{hpp,cpp}` at `0b2f6e0` (MIT), whose structure comes
+from Gufo's EmbeddingGemma 2 encoder runtime (v0.33.0, MIT, Copyright (c) 2026
+gufo contributors) and which carries local copies of three Gufo v0.41.0 HIP
+helpers (`HIP_CHECK`, `LogCleanupError`, `AllocateManaged`, MIT, Copyright (c)
+2026 gufo contributors).
+
 ## Test passages
 
 `tests/goldens/**/pairs.json` hold verbatim sections of Gufo's MIT-licensed

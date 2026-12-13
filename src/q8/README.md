@@ -12,6 +12,7 @@ file is involved.
 | `ops.hip`, `ops.hpp`, `q8_prefill.hpp` | `src/hip/` of mecattaf/qwen3-embedding-8b-gufo-extension v0.2.0 (0b2f6e0, MIT), which adapts gufo-org/lfm3-gufo-extension 23efc07 (MIT): namespace, include paths and header guards only; not trimmed |
 | `q8_tensor.hpp` | the `Tensor` struct of that extension's `src/weights.hpp` |
 | `q8_namespace.hpp` | new: `GUFOEXT_Q8_NS`, the only namespace name any file here uses |
+| `engine_q8.{hpp,cpp}`, `engine_q8_weights.{hpp,cpp}` | **this extension's own, not part of the shared set**: the Qwen3-Reranker-8B Q8_0 engine (a port of the same extension's `src/hip/encoder_runtime.{hpp,cpp}`) and its host-side loader, in the reranker's namespace; a copy of `src/q8/` for another extension leaves them out |
 
 Tests and references that belong with this directory: `tests/q8_quantize_test.cpp`
 (label `cpu`), `tests/q8_ops_hip_test.cpp` (label `hip`),
@@ -23,5 +24,5 @@ Q8 codes, FP32 accumulation; only the weight rounding enters.
 
 The CPU test finds the fixture through the compile definition GUFOEXT_Q8_FIXTURE_DIR (the tests/fixtures directory); the cmake wiring sets it.
 
-To reuse, copy `src/q8/`, the two tests, the fixture and
-`tools/reference/q8_round.py`; change only `q8_namespace.hpp`.
+To reuse, copy `src/q8/` (without `engine_q8*`), the two tests, the fixture
+and `tools/reference/q8_round.py`; change only `q8_namespace.hpp`.
