@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# lane: cpu
 # rr8b P3: FP32 transformers reference of Qwen3-Reranker-8B on the CPU over the
 # 81-pair r8b set. A heavy-memory CPU job (about 33 GB of FP32 weights), so it
 # runs through the kit; no GPU use. $1 = kit output dir.
