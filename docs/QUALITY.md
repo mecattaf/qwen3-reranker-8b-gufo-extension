@@ -4,8 +4,8 @@ How the engine is held to the official model, and what has been measured.
 Device figures of the BF16 engine (release 0.1.0) come from one GPU kit job on
 2026-12-13 (gfx1151, Gufo v0.41.0); its outputs are in
 `docs/evidence/gpu-20261213/`. Release 0.2.0 adds a Q8_0 form of the same
-model; its gates are written below before any Q8 result exists, and its rows
-are marked "not run" until a device job fills them.
+model; its gates were written below before any Q8 result existed, and its
+device results (one GPU kit job, `docs/evidence/gpu-q8-20261213/`) follow them.
 
 ## Reference
 
@@ -73,21 +73,53 @@ engine's margins are compared with it as well, to separate the cost of the
 rounding (reference against Q8-rounded reference) from an error of the engine
 (engine against Q8-rounded reference).
 
-### Q8 results (all not run: the device job has not been run)
+### Q8 results (measured on the device)
 
-| Item | Q8 result | BF16, release 0.1.0 (for comparison) |
+One GPU kit job, `rr8b-q8-gpu-all-20261213T082214Z` (payload
+`tools/kit/rr8b-q8-gpu-all.sh`), copied scrubbed to
+`docs/evidence/gpu-q8-20261213/`. Device gfx1151, Linux 7.4.0-rc6, Gufo v0.41.0
+(06aea4c), sources at e90c619. 7 min 21 s on the device for all steps
+(`phases.txt`); no other job shared the machine (no `overlap` marker), so the
+speed figures of this job are clean. The BF16 figures in the right column
+come from the `bench-bf16` step of the same job (same binary, same prompts)
+unless marked "0.1.0".
+
+| Item | Q8_0 (`--qwen3-reranker-8b-weights q8_0`) | BF16 |
 |---|---|---|
-| G1 on 81 pairs | not run | pass: mean 0.0109, p99 0.0402, max 0.0402, tau 1.0000 |
-| G1r | not run | pass (not needed) |
-| G2q (packed, alone, split 1/5/8/15; limit 0.002) | not run | G2 bit-identical, 12 checks |
-| G4 `/v1/rerank` and `/v2/rerank`, q00 with 8 documents | not run | max 0.0021, mean 0.0005, same order |
-| Q8_0 kernels (`q8_ops_hip_test`) | not run | |
-| Load seconds (from page cache; Q8 includes the quantization) | not run; expected slower than BF16 | 6.3 to 8.8 s |
-| Device memory: weights, peak GTT, server RSS | not run; assumed from the code 8.03 GiB of weights and 2.61 GiB of scratch, about 10.6 GiB plus the HIP context | weights 14.26 GiB, peak GTT 16.93 GB, server RSS 0.30 GB (1.56 GB peak while loading) |
-| Throughput, 8 pairs of about 300 tokens | not run; expected slower than BF16 | 1,527 to 1,674 tokens per second |
-| Throughput, 40-document query t00 | not run; expected slower than BF16 | 2,057 to 2,239 tokens per second (with the shared prefix, which the Q8 engine does not use) |
-| Diagnostic: Q8-rounded FP32 reference (CPU, all 81 pairs) against the FP32 reference | abs(dmargin) mean 0.0491, median 0.0407, p99 0.1629, max 0.1724 (t00-d28), 2 pairs above 0.15, top-1 6 of 6, tau mean 0.9891 (min 0.9556): above G1 (mean 0.030, pair 0.15, p99 0.10), inside G1r. Measured on the CPU, `tests/goldens/r8b-q8round/`; not a gate and no limit was moved by it | |
-| Diagnostic: Q8 engine against the Q8-rounded reference | not run | |
+| Q8_0 kernels (`q8_ops_hip_test`: the donor's Dense and Project cases and the four trunk shapes at n = 1, 8, 31, 32, 257, 1024) | **pass**, 51 checks, worst relative error 5.4e-8 against a limit of 1e-5 (`ops/q8_ops.log`) | |
+| G1 on 81 pairs (39,892 tokens) | **fail**: abs(dmargin) mean 0.0495 (limit 0.030), median 0.0427, p99 and max 0.1701 (limit 0.15 per pair, 0.10 at p99; t00-d28, 520 tokens); 2 pairs above 0.15 (t00-d28 0.1701, t00-d17 0.1631), 9 above 0.10. Passing checks: long pair (1,072 tokens) 0.0107; gap-rule violations 0; top-1 6 of 6; top-5 and top-10 sets match; Kendall tau 0.9897 on the 40-document query (`parity-q8/engine-q8.log`, `report-q8.json`) | pass (0.1.0): mean 0.0109, p99 0.0402, max 0.0402, tau 1.0000 |
+| G1r | **pass**: every pair <= 0.30 (max 0.1701), mean <= 0.060 (0.0495), abs(dP(yes)) max 0.0236 (limit 0.03), rank rules with the 0.30 exemption hold, tau 0.9897 (limit 0.97) | pass (not needed) |
+| G2q (limit 0.002) | **pass**: packed (16 pairs, 2 device batches) against alone 0.001733; request split at 1, 5, 8 and 15 pairs 0.001412 | G2 bit-identical, 12 checks (0.1.0) |
+| Cancellation | pass: a cancelled request reports cancelled; the next request gives identical bits | pass (0.1.0) |
+| Same margins through `compare_ref.py` | top-1 6 of 6, top-5 overlap 1.000, Kendall tau mean 0.9891, min 0.9556 (`parity-q8/compare-q8.txt`) | tau mean 0.9911, min 0.9556 (0.1.0) |
+| One pair per forward (`--safe`; the payload reruns it whenever the test's exit code is not 0 and G1r holds, here because of G1) | same verdicts: G1 fail, G1r pass, mean 0.0497, max 0.1701 (`parity-q8/engine-q8-safe.log`) | |
+| G4 `/v1/rerank` and `/v2/rerank`, q00 with 8 documents (3,941 tokens) | **pass** on both routes: max abs(score - sigmoid(ref margin)) 0.0186 (limit 0.03), mean 0.0035, same order, HTTP 200; `/v1/models` lists `qwen3-reranker-8b-q8` with capability `rerank`; each request took 5.37 s in the server log (`serve-q8/`) | pass (0.1.0): max 0.0021, mean 0.0005 |
+| Load from page cache (Q8 includes the quantization) | 3.50 to 3.58 s: read 1.39 to 1.46 s, quantize 1.34 to 1.36 s (8 threads), upload 0.46 s, scratch 0.03 s, warm-up 0.14 s; `gufo serve rerank` ready after 4.0 s | 2.31 s (bench) |
+| Device memory | weights 8,623,583,232 B (8.03 GiB, equal to the load plan); scratch 2,806,154,244 B for 8,192 tokens; engine total 11.43 GB; peak GTT 11.93 GB (parity and bench); served: GTT 12.02 GB after load and after the requests, server RSS 0.31 GB (1.43 GB peak while loading) | weights 15,313,946,880 B (14.26 GiB); engine total 15.50 GB (8 pairs) to 16.53 GB (t00); peak GTT 15.88 GB (8 pairs) to 16.92 GB (t00) |
+| Throughput, 8 pairs of about 300 tokens (2,406 tokens), 3 runs | 2.87 to 2.88 s, 836 to 838 tokens per second: **2.7 times slower** than BF16 | 1.06 to 1.10 s, 2,197 to 2,280 tokens per second |
+| Throughput, 40-document query t00 (19,532 tokens), 3 runs | 25.61 to 25.67 s, 761 to 763 tokens per second: **3.0 times slower** than BF16 without the shared prefix, 3.6 times slower than BF16 with it (the Q8 engine has no shared-prefix path) | 8.20 to 8.46 s, 2,309 to 2,381 tokens per second; with the shared prefix 6.90 to 7.10 s, 2,752 to 2,832 tokens per second |
+| Throughput, the whole r8b set (81 pairs) | 52.2 s, 764 tokens per second with the default batching (batches up to 8,192 tokens); 36.9 s, 1,081 tokens per second one pair per forward | 22.9 s, 1,742 tokens per second (0.1.0, under CPU load) |
+| Diagnostic: Q8-rounded FP32 reference (CPU, all 81 pairs) against the FP32 reference | abs(dmargin) mean 0.0491, median 0.0407, p99 0.1629, max 0.1724 (t00-d28), 2 pairs above 0.15, top-1 6 of 6, tau mean 0.9891 (min 0.9556). Measured on the CPU, `tests/goldens/r8b-q8round/`; not a gate | |
+| Diagnostic: Q8 engine on the device against the Q8-rounded reference | abs(dmargin) mean 0.0014, median 0.0012, max 0.0047 (t00-d05), top-1 6 of 6, Kendall tau 1.0000 on every query (`parity-q8/compare-q8-vs-q8round.txt`) | |
+
+What the figures say:
+
+- The G1 miss is the cost of rounding the official weights to Q8_0, not an
+  error of the engine: the FP32 official code with the same rounding misses G1
+  by the same amount (mean 0.0491, max 0.1724), and the device engine is within
+  0.0047 of that rounded reference on every pair. Any Q8_0 copy of these
+  weights pays it. No limit was moved.
+- **Default (the rule above): Q8_0 passes G1r and not G1, so it is offered and
+  opt-in.** `kQ8Offered = true`, `kQ8Default = false`: without the option the
+  server runs BF16 as `qwen3-reranker-8b`; `--qwen3-reranker-8b-weights q8_0`
+  runs Q8_0 as `qwen3-reranker-8b-q8`.
+- Q8_0 saves 6.69 GB of weights (44 %) and 5.0 GB of peak device memory
+  (11.93 against 16.92 GB) and is 2.7 to 3.6 times slower. Its load is about
+  1.3 s longer from the page cache (the quantization).
+- The Q8 engine is faster in smaller batches: one pair per forward scored the
+  81 pairs 1.41 times faster than packing them into 8,192-token batches. This
+  release keeps the packed default that G2q and G4 measured; a smaller batch
+  budget is left to a later release.
 
 ## Results (BF16 engine, release 0.1.0)
 

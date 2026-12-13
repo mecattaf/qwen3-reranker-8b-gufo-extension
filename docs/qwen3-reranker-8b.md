@@ -23,8 +23,10 @@ is never claimed.
 stored under the id `qwen3-reranker-8b`. `q8_0` quantizes the seven linears of
 every layer to Q8_0 at load (embedding table, norms and the yes/no head keep
 their precision) and serves the id `qwen3-reranker-8b-q8`. Without the option
-the release default applies (see `README.md`). Q8 is expected to be slower and
-to load more slowly than BF16; it needs less device memory.
+the server runs `bf16` (Q8_0 passed the relaxed gate G1r, not G1; see
+`docs/QUALITY.md`). Measured: Q8_0 is 2.7 to 3.6 times slower than BF16, loads
+about 1.3 s slower from the page cache, and needs 11.9 GB of device memory at
+peak against 16.9 GB.
 
 ## Request
 

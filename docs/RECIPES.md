@@ -85,13 +85,11 @@ Copy the kit outputs into `docs/evidence/`, update `docs/QUALITY.md` and
 `docs/STATUS.md`, fill `registry/qwen3_reranker_8b.json` (revision, digest,
 notes), then tag and file as described in the registry's contribution guide.
 
-## 8. Release 0.2.0: the Q8_0 form (operator material)
+## 8. Release 0.2.0: the Q8_0 form
 
-Everything below is for the build host and the GPU kit used for this release
-(the host names and paths are the operator's; the repository's other files
-carry none). `W=/var/tmp/extension-tests`, `K=$W/gpu-kit`,
-`EXT=$W/rr8b-q8`, `B=$EXT.build`,
-`MODEL=/opt/models/weights/gufoext-qwen3-reranker-8b`.
+Placeholders as above, plus `$W` (the work directory on the build host that
+holds the locks, the Gufo SDK and the kit), `$K` (the GPU kit, `$KIT`),
+`$B` (`$BUILD`) and `$MODEL` (`$MODEL_DIR`).
 
 ### 8.1 Stage and build
 
@@ -116,15 +114,15 @@ GPU.
 ```sh
 flock -w 3600 $W/locks/ref.lock systemd-run --user --scope -q \
   -p MemoryMax=16G -p MemorySwapMax=0 -- nice -n 10 \
-  nix develop $W/sdk/checked-profile --command ~/.local/bin/runtime-test -- \
+  nix develop $W/sdk/checked-profile --command <runtime isolation wrapper> -- \
   env HIP_VISIBLE_DEVICES= ROCR_VISIBLE_DEVICES= CUDA_VISIBLE_DEVICES= \
   ctest --test-dir $B -L cpu -LE 'gpu|hip|npu' -R '^qwen3_reranker_8b\.' --output-on-failure
 ```
 
 Seven tests pass or skip: probe, config (the weights option), prompt, plan,
 q8_quantize, q8_weights (synthetic checkpoints), cpuref (skips without the
-model). Run them through `runtime-test` so the live runtime directory is never
-touched.
+model). Run them through a runtime isolation wrapper (a private runtime
+directory) so a live session's runtime directory is never touched.
 
 ### 8.3 Warm the weights, then the kit jobs
 
@@ -136,10 +134,10 @@ cat $MODEL/*.safetensors > /dev/null        # on the build host, in the backgrou
 ```
 
 Every kit job is launched in the background, from the machine that drives the
-host (`remote-exec <host> --cwd $W -- ...`), as
+build host, as
 
 ```sh
-~/.local/bin/runtime-test --allow-gpu /dev/dri/renderD128 -- env WAIT=3600 [VARS] \
+<runtime isolation wrapper, with the GPU render node> -- env WAIT=3600 [VARS] \
   bash --noprofile --norc $K/gpu_job.sh <step-id> $K/payloads/<payload>.sh <max_s> <need_GiB>
 ```
 
@@ -149,8 +147,8 @@ busy or production loaded a model: wait and relaunch.
 | Step | Payload | Kit arguments | Environment |
 |---|---|---|---|
 | `rr8b-q8-gpu-all`: ops, parity-q8, serve-q8, bench-q8, bench-bf16 | `tools/kit/rr8b-q8-gpu-all.sh` | `1500 18` (13 for a Q8-only job: `SKIP_BF16=1`) | `EXT=$EXT B=$B MODEL=$MODEL M=<store with home/ and store/ of the SDK-route install> GUFO=<gufo binary> PY=<python3>` |
-| `rr8b-q8-ref` (CPU lane, diagnostic) | `tools/kit/rr8b-q8-ref.sh` | `3000 33` | `LANE=cpu WORK=$W EXT=$EXT PY=$W/venv/python/bin/python3 MODEL=$MODEL REF_OUT=$W/rr8b-q8.ref-out` |
-| `rr8b-url-smoke-q8` (after the tag) | `tools/kit/rr8b-q8-url-smoke.sh` | `900 13` | `R=<store of the by-URL install, with out/install.log> EXPECT_ID=qwen3-reranker-8b-q8` (the BF16 id when the release turned the Q8 default off; then declare 18) |
+| `rr8b-q8-ref` (CPU lane, diagnostic) | `tools/kit/rr8b-q8-ref.sh` | `3000 33` | `LANE=cpu WORK=$W EXT=$EXT PY=<python3 with torch and transformers> MODEL=$MODEL REF_OUT=<output dir>` |
+| `rr8b-url-smoke-q8` (after the tag) | `tools/kit/rr8b-q8-url-smoke.sh` | `900 18` | `W=$W MODEL=$MODEL R=<store of the by-URL install, with out/install.log> EXPECT_ID=qwen3-reranker-8b` (0.2.0 serves BF16 by default; the job then also serves `q8_0` unless `Q8_ALSO=0`; declare 18) |
 
 - `rr8b-q8-gpu-all` runs `ops` first and stops if it fails; the later steps run
   only when the Q8 engine passes G1r. Every step passes its weights option
@@ -165,8 +163,8 @@ busy or production loaded a model: wait and relaunch.
   earlier FP32 form took 977 s; the Q8-rounded form adds the rounding of
   6.95e9 weights. Results go to `tests/goldens/r8b-q8round/`.
 - `need_GiB` 18 covers the last step, which loads BF16 (15.3 GB of weights);
-  13 covers the Q8-only job (about 10.6 GiB). The smoke declares 13 and serves
-  the default.
+  13 covers the Q8-only job (11.9 GB peak GTT measured). The smoke serves the
+  default (BF16 in 0.2.0) and then `q8_0`, one after the other: declare 18.
 
 ### 8.4 After the run
 

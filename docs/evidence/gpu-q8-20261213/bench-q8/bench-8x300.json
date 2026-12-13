@@ -1,0 +1,17 @@
+{
+"weights": "q8_0",
+"load_seconds": 3.559,
+"weight_bytes": 8623583232,
+"device_bytes": 11429737476,
+"pairs": 8,
+"tokens": 2406,
+"max_batch_tokens": 8192,
+"max_kv_slots": 0,
+"last_layer_trim": false,
+"shared_prefix": 0,
+"layers": 0,
+"load": {"open_seconds": 0.001, "read_seconds": 1.447, "quantize_seconds": 1.343, "upload_seconds": 0.459, "scratch_seconds": 0.035, "warmup_seconds": 0.136, "total_seconds": 3.559, "quantize_threads": 8, "managed_fallback": false},
+"scratch_bytes": 2806154244,
+"batch_tokens": 8192,
+"runs": [{"seconds": 2.8773, "tokens_per_second": 836.2}, {"seconds": 2.8724, "tokens_per_second": 837.6}, {"seconds": 2.8759, "tokens_per_second": 836.6}]
+}

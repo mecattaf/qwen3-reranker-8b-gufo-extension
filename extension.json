@@ -34,7 +34,7 @@
       "providers": [
         "qwen3-reranker-8b"
       ],
-      "help": "Weight precision: q8_0 (text-trunk linears quantized to Q8_0 at load; served as qwen3-reranker-8b-q8) or bf16 (the official weights as they are; served as qwen3-reranker-8b). Default: q8_0"
+      "help": "Weight precision: q8_0 (text-trunk linears quantized to Q8_0 at load; served as qwen3-reranker-8b-q8) or bf16 (the official weights as they are; served as qwen3-reranker-8b). Default: bf16"
     }
   ],
   "models": [
@@ -43,40 +43,6 @@
       "provider": "qwen3-reranker-8b",
       "license": "apache-2.0",
       "description": "Qwen3-Reranker-8B, official BF16 safetensors",
-      "components": [
-        {
-          "role": "weights",
-          "option": "--model",
-          "install": "required",
-          "entry": ".",
-          "source": {
-            "hf": "Qwen/Qwen3-Reranker-8B",
-            "revision": "77d193c791ed757ca307ee72715aa132723da912"
-          },
-          "include": [
-            "config.json",
-            "model.safetensors.index.json",
-            "model-00001-of-00005.safetensors",
-            "model-00002-of-00005.safetensors",
-            "model-00003-of-00005.safetensors",
-            "model-00004-of-00005.safetensors",
-            "model-00005-of-00005.safetensors",
-            "tokenizer.json",
-            "tokenizer_config.json",
-            "vocab.json",
-            "merges.txt",
-            "chat_template.jinja",
-            "generation_config.json",
-            "1_LogitScore/config.json"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "qwen3-reranker-8b-q8",
-      "provider": "qwen3-reranker-8b",
-      "license": "apache-2.0",
-      "description": "Qwen3-Reranker-8B, official BF16 safetensors, text-trunk linears quantized to Q8_0 at load",
       "components": [
         {
           "role": "weights",

@@ -1,0 +1,14 @@
+{
+"weights": "bf16",
+"load_seconds": 2.312,
+"weight_bytes": 15313946880,
+"device_bytes": 16530419336,
+"pairs": 40,
+"tokens": 19532,
+"max_batch_tokens": 16384,
+"max_kv_slots": 32768,
+"last_layer_trim": true,
+"shared_prefix": 80,
+"layers": 0,
+"runs": [{"seconds": 6.8958, "tokens_per_second": 2832.4}, {"seconds": 7.0967, "tokens_per_second": 2752.3}, {"seconds": 7.0926, "tokens_per_second": 2753.9}]
+}

@@ -1,0 +1,28 @@
+set r8b: 81 pairs listed, 81 with ids and a reference, 39892 tokens; weights q8_0
+loaded in 3.6 s (open 0.0, read 1.5, quantize 1.4 with 8 threads, upload 0.5, scratch 0.0, warm-up 0.1); weight bytes 8623583232 (Q8_0 plan 8623583232: equal), scratch bytes 2806154244 for 8192 tokens
+scored 81 pairs (39892 tokens) in 36.89 s, 1081 tok/s (q8_0, safe: one pair per forward); device bytes 11429737476
+[G1 r8b] 81 pairs: |dmargin| mean 0.0497 p99 0.1701 max 0.1701 (t00-d28, 520 tok), long(>=1000 tok, 1 pairs) max 0.0124, |dP(yes)| max 0.0236
+FAIL G1  every pair |dmargin| <= 0.15
+FAIL G1  mean |dmargin| <= 0.030
+FAIL G1  p99 |dmargin| <= 0.10
+PASS G1  pairs of >= 1,000 tokens within 0.10
+[G1 r8b] 6 queries: gap-rule violations 0, top-1 mismatches 0, top-5/10 set mismatches 0, Kendall tau (40-doc queries) mean 0.9897 min 0.9897
+PASS G1  pairs more than 0.15 apart in fp32 keep their order
+PASS G1  top-1 matches (fp32 ties within 0.15 exempt)
+PASS G1  top-5 and top-10 sets match (docs within 0.15 of the cutoff exempt)
+PASS G1  Kendall tau >= 0.98 on every 40-doc query
+[G1r r8b] 81 pairs: |dmargin| mean 0.0497 p99 0.1701 max 0.1701 (t00-d28, 520 tok), long(>=1000 tok, 1 pairs) max 0.0124, |dP(yes)| max 0.0236
+PASS G1r  every pair |dmargin| <= 0.30
+PASS G1r  mean |dmargin| <= 0.060
+PASS G1r  every pair |dP(yes)| <= 0.03
+[G1r r8b] 6 queries: gap-rule violations 0, top-1 mismatches 0, top-5/10 set mismatches 0, Kendall tau (40-doc queries) mean 0.9897 min 0.9897
+PASS G1r  pairs more than 0.30 apart in fp32 keep their order
+PASS G1r  top-1 matches (fp32 ties within 0.30 exempt)
+PASS G1r  top-5 and top-10 sets match (docs within 0.30 of the cutoff exempt)
+PASS G1r  Kendall tau >= 0.97 on every 40-doc query
+PASS G2q  packed (16 pairs, 2 device batches) vs alone: max |dmargin| 0.001733 <= 0.002
+PASS G2q  request split in two at 1, 5, 8, 15: max |dmargin| 0.001412 <= 0.002
+PASS CANCEL  cancelled request reports kCancelled
+PASS CANCEL  request after a cancelled one: max |dmargin| 0.000000 <= 0.002 (bits identical)
+RESULT engine_test FAIL G1=FAIL G1r=PASS G2q=PASS CANCEL=PASS weights=q8_0 mode=safe pairs=81
+engine-q8-safe rc=1

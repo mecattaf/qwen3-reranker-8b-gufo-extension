@@ -27,8 +27,10 @@ enum class Weights { kBf16, kQ8 };
 // Release switches, set by the rule in docs/QUALITY.md ("the default rule"):
 //   kQ8Offered  false: the value q8_0 is refused with a plain error.
 //   kQ8Default  the precision served when the option is not given.
+// Release 0.2.0: on the device the Q8_0 form passed the relaxation G1r but not
+// G1, so it is offered and opt-in; BF16 stays the default.
 inline constexpr bool kQ8Offered = true;
-inline constexpr bool kQ8Default = true;
+inline constexpr bool kQ8Default = false;
 
 // The provider option (declared in extension.json) and its two values.
 inline constexpr std::string_view kWeightsOption =

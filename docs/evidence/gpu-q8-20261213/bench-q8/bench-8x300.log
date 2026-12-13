@@ -1,0 +1,7 @@
+loaded in 3.56 s (q8_0), weight bytes 8.031 GiB
+LOAD sec=3.56 weight_bytes=8623583232 weights=q8_0
+LOAD_Q8 open=0.00 read=1.45 quantize=1.34 upload=0.46 scratch=0.03 warmup=0.14 total=3.56 weight_bytes=8623583232 scratch_bytes=2806154244 batch_tokens=8192 quantize_threads=8 managed_fallback=0
+RESULT rep=0 pairs=8 tokens=2406 sec=2.8773 tok_s=836 device_bytes=11429737476 weights=q8_0
+RESULT rep=1 pairs=8 tokens=2406 sec=2.8724 tok_s=838 device_bytes=11429737476 weights=q8_0
+RESULT rep=2 pairs=8 tokens=2406 sec=2.8759 tok_s=837 device_bytes=11429737476 weights=q8_0
+bench-8x300 rc=0
