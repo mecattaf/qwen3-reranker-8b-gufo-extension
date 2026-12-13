@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "qwen3_reranker_8b",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api_version": ">= 0.3.76",
   "entry": "qwen3_reranker_8b_register",
   "registration_target": "gufo_qwen3_reranker_8b",
@@ -17,13 +17,26 @@
         "safetensors:qwen3_reranker_8b"
       ],
       "model_ids": [
-        "qwen3-reranker-8b"
+        "qwen3-reranker-8b",
+        "qwen3-reranker-8b-q8"
       ],
       "target": "gufo_qwen3_reranker_8b_hip",
       "entry": "qwen3_reranker_8b_provider_register"
     }
   ],
-  "options": [],
+  "options": [
+    {
+      "name": "--qwen3-reranker-8b-weights",
+      "type": "string",
+      "commands": [
+        "serve rerank"
+      ],
+      "providers": [
+        "qwen3-reranker-8b"
+      ],
+      "help": "Weight precision: q8_0 (text-trunk linears quantized to Q8_0 at load; served as qwen3-reranker-8b-q8) or bf16 (the official weights as they are; served as qwen3-reranker-8b). Default: bf16"
+    }
+  ],
   "models": [
     {
       "id": "qwen3-reranker-8b",
@@ -119,6 +132,25 @@
         "testing"
       ],
       "role": "test"
+    },
+    "qwen3_reranker_8b_q8_quantize_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_q8_weights_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_q8_ops_hip_test": {
+      "requires": [
+        "hip",
+        "testing"
+      ],
+      "role": "test"
     }
   },
   "production_paths": {
@@ -163,6 +195,16 @@
     {
       "target": "qwen3_reranker_8b_plan_test",
       "ctest": "qwen3_reranker_8b\\.plan",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_q8_quantize_test",
+      "ctest": "qwen3_reranker_8b\\.q8_quantize",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_q8_weights_test",
+      "ctest": "qwen3_reranker_8b\\.q8_weights",
       "check_pr": true
     }
   ],

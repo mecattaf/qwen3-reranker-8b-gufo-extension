@@ -1,0 +1,4 @@
+LOAD sec=3.56 weight_bytes=8623583232 weights=q8_0
+LOAD_Q8 open=0.00 read=1.45 quantize=1.34 upload=0.46 scratch=0.03 warmup=0.14 total=3.56 weight_bytes=8623583232 scratch_bytes=2806154244 batch_tokens=8192 quantize_threads=8 managed_fallback=0
+LOAD sec=3.58 weight_bytes=8623583232 weights=q8_0
+LOAD_Q8 open=0.00 read=1.46 quantize=1.35 upload=0.47 scratch=0.03 warmup=0.14 total=3.58 weight_bytes=8623583232 scratch_bytes=2806154244 batch_tokens=8192 quantize_threads=8 managed_fallback=0

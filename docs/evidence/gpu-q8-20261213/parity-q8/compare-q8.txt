@@ -1,0 +1,2 @@
+pairs 81  |dmargin| mean 0.0495  median 0.0427  max 0.1701 (t00-d28, 520 tok)
+queries 6  top-1 agree 6/6  top-5 overlap 1.000  Kendall tau mean 0.9891 min 0.9556

@@ -3,7 +3,17 @@
 // hf_ids.json, ref_fp32.json).
 //
 //   qwen3_reranker_8b_engine_test [--model DIR] [--set NAME] [--goldens DIR]
-//       [--safe] [--no-g2] [--report PATH] [--dump PATH] [--layers N]
+//       [--weights q8_0|bf16] [--safe] [--no-g2] [--report PATH]
+//       [--dump PATH] [--layers N]
+//
+// --weights picks the engine: bf16 (default) is the BF16 engine
+// (src/engine.hpp), q8_0 the Q8_0 engine (src/q8/engine_q8.hpp, linears
+// quantized at load). With q8_0 the accuracy gates G1 and G1r are the same,
+// and G2q replaces G2 (the Q8 engine is not bit-exact across batch shapes):
+//   G2q on the same up to 16 pairs of <= 1,300 tokens: packed against each
+//       pair alone, and the request split in two at 1, 5, 8 and 15, max
+//       |dmargin| <= 0.002 each. Also checked with q8_0: a cancelled request
+//       reports kCancelled and the next request is unchanged.
 //
 // Gates (the plan's section 1.5):
 //   G1  Gufo's own 0.6B thresholds: every pair |dmargin| <= 0.15, mean <=
@@ -24,9 +34,10 @@
 // the first N layers: no gate applies, only the dump is written.
 // The reference may hold fewer pairs than pairs.json (a budget-stopped
 // capture): only pairs present in all three files are scored.
-// Exit: 0 when G1 and G2 pass, 1 otherwise (the RESULT line and the report
-// say which gate failed and whether G1r passed), 77 when the model or a
-// golden file is absent.
+// Exit: 0 when G1 and G2 (q8_0: G2q and the cancellation checks) pass, 1
+// otherwise (the RESULT line and the report say which gate failed and
+// whether G1r passed), 77 when the model or a golden file is absent, 2 for a
+// usage error.
 #include "src/engine.hpp"
 
 #include <algorithm>
@@ -45,6 +56,8 @@
 #include <sstream>
 
 #include "src/hip/shape.hpp"
+#include "src/q8/engine_q8.hpp"
+#include "src/q8/engine_q8_weights.hpp"
 
 using namespace gufo::models::qwen3_reranker_8b;
 
@@ -513,11 +526,306 @@ Checks RunG2(Engine& eng, const Set& s) {
   return c;
 }
 
+// The margin dump (compare_ref.py / bench format), both engines.
+void WriteDump(const std::string& path, const Set& s) {
+  std::ofstream o(path);
+  o << "{\n";
+  for (std::size_t i = 0; i < s.ids.size(); ++i) {
+    char buf[160];
+    std::snprintf(buf, sizeof buf,
+                  "\"margin\": %.9g, \"l_yes\": %.9g, \"l_no\": %.9g, "
+                  "\"bits\": \"0x%08x\"}",
+                  s.res[i].margin, s.res[i].l_yes, s.res[i].l_no,
+                  Bits(s.res[i].margin));
+    o << (i ? ",\n" : "") << JsonStr(s.ids[i]) << ": {" << buf;
+  }
+  o << "\n}\n";
+}
+
+// The report's per-pair section, both engines.
+void WritePairs(std::ofstream& o, const Set& s) {
+  o << ",\n\"pairs\": {\n";
+  for (std::size_t i = 0; i < s.ids.size(); ++i) {
+    o << (i ? ",\n" : "") << JsonStr(s.ids[i])
+      << ": {\"margin\": " << Num(s.res[i].margin)
+      << ", \"l_yes\": " << Num(s.res[i].l_yes)
+      << ", \"l_no\": " << Num(s.res[i].l_no)
+      << ", \"ref_margin\": " << Num(s.ref[i])
+      << ", \"dmargin\": " << Num(s.res[i].margin - s.ref[i])
+      << ", \"n_tokens\": " << s.seqs[i].size() << ", \"bits\": \"";
+    char b[16];
+    std::snprintf(b, sizeof b, "0x%08x", Bits(s.res[i].margin));
+    o << b << "\"}";
+  }
+  o << "\n}\n}\n";
+}
+
+// ---- q8_0: the Q8_0 engine -------------------------------------------------
+
+// G2q limit (plan section 1.7): packed against alone and a split request.
+constexpr double kG2qLimit = 0.002;
+
+std::vector<PairScore> RunQ8(Q8Engine& e, const Seqs& s,
+                             const std::function<bool()>& c = nullptr,
+                             Status* st = nullptr) {
+  std::vector<PairScore> r;
+  std::string err;
+  const auto status = e.Score(s, c, &r, &err);
+  if (st)
+    *st = status;
+  else if (status != Status::kOk) {
+    std::printf("FAIL  Score: %s\n", err.c_str());
+    std::exit(1);
+  }
+  return r;
+}
+
+struct G2qStats {
+  std::size_t pairs{0}, packed_batches{0};
+  double alone_max{0}, split_max{0}, after_cancel_max{0};
+  bool after_cancel_bits{false};
+};
+
+// G2q and the cancellation checks on one loaded Q8 engine, at its full batch
+// budget.
+void RunG2q(Q8Engine& eng, const Set& s, Checks* g2q, Checks* cancel,
+            G2qStats* st) {
+  std::vector<std::size_t> pick;
+  for (std::size_t i = 0; i < s.seqs.size() && pick.size() < 16; ++i)
+    if (s.seqs[i].size() <= 1300)
+      pick.push_back(i);
+  Seqs sub;
+  std::vector<std::size_t> lengths;
+  for (auto i : pick) {
+    sub.push_back(s.seqs[i]);
+    lengths.push_back(s.seqs[i].size());
+  }
+  st->pairs = sub.size();
+  if (sub.size() < 2) {
+    g2q->Check(false, "at least two pairs of <= 1,300 tokens for the checks");
+    return;
+  }
+  st->packed_batches =
+      q8engine::PackBatches(lengths, static_cast<std::size_t>(eng.batch_tokens()))
+          .size();
+  const auto base = RunQ8(eng, sub);
+  for (std::size_t i = 0; i < sub.size(); ++i) {
+    const auto alone = RunQ8(eng, Seqs{sub[i]});
+    st->alone_max = std::max(
+        st->alone_max,
+        std::fabs(static_cast<double>(alone[0].margin) - base[i].margin));
+  }
+  char buf[160];
+  std::snprintf(buf, sizeof buf,
+                "packed (%zu pairs, %zu device batches) vs alone: max "
+                "|dmargin| %.6f <= %.3f",
+                sub.size(), st->packed_batches, st->alone_max, kG2qLimit);
+  g2q->Check(st->alone_max <= kG2qLimit, buf);
+  for (std::size_t cut : {1u, 5u, 8u, 15u}) {
+    if (cut >= sub.size())
+      continue;
+    Seqs a(sub.begin(), sub.begin() + static_cast<std::ptrdiff_t>(cut)),
+        b(sub.begin() + static_cast<std::ptrdiff_t>(cut), sub.end());
+    const auto ra = RunQ8(eng, a), rb = RunQ8(eng, b);
+    for (std::size_t i = 0; i < a.size(); ++i)
+      st->split_max = std::max(
+          st->split_max,
+          std::fabs(static_cast<double>(ra[i].margin) - base[i].margin));
+    for (std::size_t i = 0; i < b.size(); ++i)
+      st->split_max = std::max(
+          st->split_max,
+          std::fabs(static_cast<double>(rb[i].margin) - base[cut + i].margin));
+  }
+  std::snprintf(buf, sizeof buf,
+                "request split in two at 1, 5, 8, 15: max |dmargin| %.6f <= "
+                "%.3f",
+                st->split_max, kG2qLimit);
+  g2q->Check(st->split_max <= kG2qLimit, buf);
+
+  int polls = 0;
+  Status cst = Status::kOk;
+  (void)RunQ8(eng, sub, [&] { return ++polls > 5; }, &cst);
+  cancel->Check(cst == Status::kCancelled,
+                "cancelled request reports kCancelled");
+  const auto again = RunQ8(eng, sub);
+  st->after_cancel_bits = true;
+  for (std::size_t i = 0; i < sub.size(); ++i) {
+    st->after_cancel_max = std::max(
+        st->after_cancel_max,
+        std::fabs(static_cast<double>(again[i].margin) - base[i].margin));
+    st->after_cancel_bits =
+        st->after_cancel_bits && Bits(again[i].margin) == Bits(base[i].margin);
+  }
+  std::snprintf(buf, sizeof buf,
+                "request after a cancelled one: max |dmargin| %.6f <= %.3f "
+                "(bits %s)",
+                st->after_cancel_max, kG2qLimit,
+                st->after_cancel_bits ? "identical" : "differ");
+  cancel->Check(st->after_cancel_max <= kG2qLimit, buf);
+}
+
+std::string LoadJson(const Q8LoadReport& r) {
+  return "{\"open_seconds\": " + Num(r.open_seconds) +
+         ", \"read_seconds\": " + Num(r.read_seconds) +
+         ", \"quantize_seconds\": " + Num(r.quantize_seconds) +
+         ", \"upload_seconds\": " + Num(r.upload_seconds) +
+         ", \"scratch_seconds\": " + Num(r.scratch_seconds) +
+         ", \"warmup_seconds\": " + Num(r.warmup_seconds) +
+         ", \"total_seconds\": " + Num(r.total_seconds) +
+         ", \"weight_bytes\": " + std::to_string(r.weight_bytes) +
+         ", \"scratch_bytes\": " + std::to_string(r.scratch_bytes) +
+         ", \"attention_scratch_bytes\": " +
+         std::to_string(r.attention_scratch_bytes) +
+         ", \"batch_tokens\": " + std::to_string(r.batch_tokens) +
+         ", \"quantize_threads\": " + std::to_string(r.quantize_threads) +
+         ", \"managed_fallback\": " + (r.managed_fallback ? "true" : "false") +
+         "}";
+}
+
+// The whole test with --weights q8_0: load, score, dump, G1, G1r, G2q,
+// cancellation, report.
+int MainQ8(const std::string& model, Set& s, std::size_t tokens, bool safe,
+           bool g2, int layers, const std::string& report_path,
+           const std::string& dump_path) {
+  Q8EngineOptions opts;
+  opts.layers = layers;
+  std::string err;
+  const auto t0 = std::chrono::steady_clock::now();
+  auto eng = Q8Engine::Create(model, opts, &err);
+  const double load_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+          .count();
+  if (!eng) {
+    std::printf("FAIL  create: %s\n", err.c_str());
+    return 1;
+  }
+  const Q8LoadReport& lr = eng->load_report();
+  const std::size_t weight_bytes = eng->WeightBytes();
+  const std::size_t plan_bytes = q8engine::WeightBytes(eng->config());
+  std::printf(
+      "loaded in %.1f s (open %.1f, read %.1f, quantize %.1f with %u threads, "
+      "upload %.1f, scratch %.1f, warm-up %.1f); weight bytes %zu (Q8_0 plan "
+      "%zu: %s), scratch bytes %zu for %zu tokens%s\n",
+      load_s, lr.open_seconds, lr.read_seconds, lr.quantize_seconds,
+      lr.quantize_threads, lr.upload_seconds, lr.scratch_seconds,
+      lr.warmup_seconds, weight_bytes, plan_bytes,
+      weight_bytes == plan_bytes ? "equal" : "DIFFERENT", lr.scratch_bytes,
+      lr.batch_tokens, lr.managed_fallback ? " (managed-memory fallback)" : "");
+
+  if (safe)  // one pair per forward
+    eng->SetBatchTokens(1);
+  const auto t1 = std::chrono::steady_clock::now();
+  if (eng->Score(s.seqs, nullptr, &s.res, &err) != Status::kOk) {
+    std::printf("FAIL  score %s: %s\n", s.name.c_str(), err.c_str());
+    return 1;
+  }
+  const double score_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - t1)
+          .count();
+  eng->SetBatchTokens(static_cast<int>(lr.batch_tokens));
+  const std::size_t device_bytes = eng->DeviceBytes();
+  std::printf("scored %zu pairs (%zu tokens) in %.2f s, %.0f tok/s (q8_0, %s); "
+              "device bytes %zu\n",
+              s.ids.size(), tokens, score_s,
+              static_cast<double>(tokens) / score_s,
+              safe ? "safe: one pair per forward" : "default batching",
+              device_bytes);
+  if (!dump_path.empty())
+    WriteDump(dump_path, s);
+
+  Checks g1c{"G1", {}, {}}, g1rc{"G1r", {}, {}}, g2qc{"G2q", {}, {}},
+      cancelc{"CANCEL", {}, {}};
+  Stats g1s, g1rs;
+  G2qStats g2qs;
+  const bool bisect = layers > 0;
+  if (bisect) {
+    std::printf("N/A  --layers %d: a partial forward; no gate applies\n",
+                layers);
+  } else {
+    g1s = Evaluate(s, kG1, &g1c);
+    g1rs = Evaluate(s, kG1r, &g1rc);
+    if (g2) {
+      RunG2q(*eng, s, &g2qc, &cancelc, &g2qs);
+    } else {
+      g2qc.NotApplicable("every G2q check", "--no-g2");
+      cancelc.NotApplicable("the cancellation checks", "--no-g2");
+    }
+  }
+  const bool g1_pass = !bisect && g1c.Pass();
+  const bool g1r_pass = !bisect && g1rc.Pass();
+  const bool g2q_pass = !bisect && g2 && g2qc.Pass();
+  const bool cancel_pass = !bisect && g2 && cancelc.Pass();
+
+  if (!report_path.empty()) {
+    std::ofstream o(report_path);
+    o << "{\n\"set\": " << JsonStr(s.name) << ",\n\"weights\": \"q8_0\""
+      << ",\n\"mode\": " << JsonStr(safe ? "safe" : "default")
+      << ",\n\"layers\": " << layers
+      << ",\n\"shape\": " << JsonStr(shape::kModelName)
+      << ",\n\"pairs_listed\": " << s.pairs_listed
+      << ",\n\"pairs_scored\": " << s.ids.size()
+      << ",\n\"tokens\": " << tokens << ",\n\"load_seconds\": " << Num(load_s)
+      << ",\n\"load\": " << LoadJson(lr)
+      << ",\n\"score_seconds\": " << Num(score_s)
+      << ",\n\"tokens_per_second\": "
+      << Num(static_cast<double>(tokens) / score_s)
+      << ",\n\"device_bytes\": " << device_bytes
+      << ",\n\"weight_bytes\": " << weight_bytes
+      << ",\n\"weight_bytes_plan\": " << plan_bytes
+      << ",\n\"scratch_bytes\": " << lr.scratch_bytes;
+    if (!bisect) {
+      o << ",\n\"g1\": " << g1c.Json() << ", " << StatsJson(g1s) << "}"
+        << ",\n\"g1r\": " << g1rc.Json() << ", " << StatsJson(g1rs) << "}"
+        << ",\n\"g2q\": " << g2qc.Json() << ", \"run\": "
+        << (g2 ? "true" : "false") << ", \"limit\": " << Num(kG2qLimit)
+        << ", \"pairs\": " << g2qs.pairs
+        << ", \"packed_batches\": " << g2qs.packed_batches
+        << ", \"alone_max\": " << Num(g2qs.alone_max)
+        << ", \"split_max\": " << Num(g2qs.split_max) << "}"
+        << ",\n\"cancel\": " << cancelc.Json() << ", \"run\": "
+        << (g2 ? "true" : "false")
+        << ", \"after_cancel_max\": " << Num(g2qs.after_cancel_max)
+        << ", \"after_cancel_bits_identical\": "
+        << (g2qs.after_cancel_bits ? "true" : "false") << "}";
+    }
+    WritePairs(o, s);
+  }
+  if (bisect) {
+    std::printf("RESULT engine_test BISECT weights=q8_0 layers=%d pairs=%zu\n",
+                layers, s.ids.size());
+    return 0;
+  }
+  const bool pass = g1_pass && (!g2 || (g2q_pass && cancel_pass));
+  std::printf(
+      "RESULT engine_test %s G1=%s G1r=%s G2q=%s CANCEL=%s weights=q8_0 "
+      "mode=%s pairs=%zu\n",
+      pass ? "PASS" : "FAIL", g1_pass ? "PASS" : "FAIL",
+      g1r_pass ? "PASS" : "FAIL",
+      g2 ? (g2q_pass ? "PASS" : "FAIL") : "NOT-RUN",
+      g2 ? (cancel_pass ? "PASS" : "FAIL") : "NOT-RUN",
+      safe ? "safe" : "default", s.ids.size());
+  return pass ? 0 : 1;
+}
+
+void Usage(const char* argv0, FILE* to) {
+  std::fprintf(to,
+               "usage: %s [--model DIR] [--set NAME] [--goldens DIR] "
+               "[--weights q8_0|bf16] [--safe] [--no-g2] [--report PATH] "
+               "[--dump PATH] [--layers N]\n"
+               "  --weights bf16 (default): the BF16 engine, gates G1, G1r, "
+               "G2\n"
+               "  --weights q8_0: the Q8_0 engine (linears quantized at "
+               "load), gates G1, G1r, G2q (packed vs alone and split "
+               "requests, max |dmargin| <= 0.002) and cancellation\n",
+               argv0);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   std::string model, set_name = "r8b", report_path, dump_path;
   std::string goldens = QWEN3_RERANKER_8B_GOLDENS_DIR;
+  std::string weights = "bf16";
   bool safe = false, g2 = true;
   int layers = 0;
   for (int i = 1; i < argc; ++i) {
@@ -545,14 +853,21 @@ int main(int argc, char** argv) {
       dump_path = next();
     else if (a == "--layers")
       layers = std::atoi(next().c_str());
-    else {
-      std::fprintf(stderr,
-                   "usage: %s [--model DIR] [--set NAME] [--goldens DIR] "
-                   "[--safe] [--no-g2] [--report PATH] [--dump PATH] "
-                   "[--layers N]\n",
-                   argv[0]);
+    else if (a == "--weights")
+      weights = next();
+    else if (a == "--help" || a == "-h") {
+      Usage(argv[0], stdout);
+      return 0;
+    } else {
+      Usage(argv[0], stderr);
       return 2;
     }
+  }
+  if (weights != "bf16" && weights != "q8_0") {
+    std::fprintf(stderr, "--weights takes q8_0 or bf16, not %s\n",
+                 weights.c_str());
+    Usage(argv[0], stderr);
+    return 2;
   }
   if (model.empty()) {
     if (const char* env = std::getenv("QWEN3_RERANKER_8B_MODEL");
@@ -583,8 +898,11 @@ int main(int argc, char** argv) {
   for (const auto& q : s.seqs)
     tokens += q.size();
   std::printf("set %s: %zu pairs listed, %zu with ids and a reference, %zu "
-              "tokens\n",
-              set_name.c_str(), s.pairs_listed, s.ids.size(), tokens);
+              "tokens; weights %s\n",
+              set_name.c_str(), s.pairs_listed, s.ids.size(), tokens,
+              weights.c_str());
+  if (weights == "q8_0")
+    return MainQ8(model, s, tokens, safe, g2, layers, report_path, dump_path);
 
   EngineOptions opts;
   std::string err;
@@ -626,20 +944,8 @@ int main(int argc, char** argv) {
               safe ? "safe: one pair per forward, no trim" : "default options",
               device_bytes);
 
-  if (!dump_path.empty()) {  // compare_ref.py / bench format
-    std::ofstream o(dump_path);
-    o << "{\n";
-    for (std::size_t i = 0; i < s.ids.size(); ++i) {
-      char buf[160];
-      std::snprintf(buf, sizeof buf,
-                    "\"margin\": %.9g, \"l_yes\": %.9g, \"l_no\": %.9g, "
-                    "\"bits\": \"0x%08x\"}",
-                    s.res[i].margin, s.res[i].l_yes, s.res[i].l_no,
-                    Bits(s.res[i].margin));
-      o << (i ? ",\n" : "") << JsonStr(s.ids[i]) << ": {" << buf;
-    }
-    o << "\n}\n";
-  }
+  if (!dump_path.empty())  // compare_ref.py / bench format
+    WriteDump(dump_path, s);
 
   Checks g1c{"G1", {}, {}}, g1rc{"G1r", {}, {}}, g2c{"G2", {}, {}};
   Stats g1s, g1rs;
@@ -661,7 +967,7 @@ int main(int argc, char** argv) {
 
   if (!report_path.empty()) {
     std::ofstream o(report_path);
-    o << "{\n\"set\": " << JsonStr(set_name)
+    o << "{\n\"set\": " << JsonStr(set_name) << ",\n\"weights\": \"bf16\""
       << ",\n\"mode\": " << JsonStr(safe ? "safe" : "default")
       << ",\n\"layers\": " << layers
       << ",\n\"shape\": " << JsonStr(shape::kModelName)
@@ -680,20 +986,7 @@ int main(int argc, char** argv) {
         << ",\n\"g2\": " << g2c.Json() << ", \"run\": "
         << (g2 ? "true" : "false") << "}";
     }
-    o << ",\n\"pairs\": {\n";
-    for (std::size_t i = 0; i < s.ids.size(); ++i) {
-      o << (i ? ",\n" : "") << JsonStr(s.ids[i])
-        << ": {\"margin\": " << Num(s.res[i].margin)
-        << ", \"l_yes\": " << Num(s.res[i].l_yes)
-        << ", \"l_no\": " << Num(s.res[i].l_no)
-        << ", \"ref_margin\": " << Num(s.ref[i])
-        << ", \"dmargin\": " << Num(s.res[i].margin - s.ref[i])
-        << ", \"n_tokens\": " << s.seqs[i].size() << ", \"bits\": \"";
-      char b[16];
-      std::snprintf(b, sizeof b, "0x%08x", Bits(s.res[i].margin));
-      o << b << "\"}";
-    }
-    o << "\n}\n}\n";
+    WritePairs(o, s);
   }
   if (bisect) {
     std::printf("RESULT engine_test BISECT layers=%d pairs=%zu\n", layers,

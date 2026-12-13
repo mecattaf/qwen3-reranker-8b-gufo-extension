@@ -24,6 +24,27 @@ manifest and lock-file shape, `extension.cmake`) follows
 `twstagg/qwen3-embedding-gufo-extension` at `6311256`, which already moved the
 same engine out of tree.
 
+## Shared Q8_0 code (`src/q8/`)
+
+`src/q8/ops.hip`, `ops.hpp` and `q8_prefill.hpp` come from the
+qwen3-embedding-8b extension at v0.2.0 (`0b2f6e0`, MIT), which adapts
+`gufo-org/lfm3-gufo-extension` at `23efc07` (MIT, Copyright (c) 2026 gufo
+contributors); only namespace, include paths and header guards changed.
+`src/q8/q8_quantize.{hpp,cpp}` come from `mecattaf/reax-gufo-extension` at
+`ca57f02` (MIT); it follows ggml's `quantize_row_q8_0_ref` (MIT, Copyright (c)
+2023-2026 The ggml authors). `src/q8/README.md` has the details.
+
+`src/q8/engine_q8.{hpp,cpp}` (the Q8_0 engine) adapt that extension's
+`src/hip/encoder_runtime.{hpp,cpp}` at `0b2f6e0` (MIT), whose structure comes
+from Gufo's EmbeddingGemma 2 encoder runtime (v0.33.0, MIT, Copyright (c) 2026
+gufo contributors) and which carries local copies of three Gufo v0.41.0 HIP
+helpers (`HIP_CHECK`, `LogCleanupError`, `AllocateManaged`, MIT, Copyright (c)
+2026 gufo contributors).
+
+`tools/reference/q8_round.py` and `make_q8_fixture.py` (numpy rounding twin of the
+quantizer, used by the Q8-rounded reference and the quantizer fixture) are this
+repository's own, MIT, written after the same ggml formula.
+
 ## Test passages
 
 `tests/goldens/**/pairs.json` hold verbatim sections of Gufo's MIT-licensed

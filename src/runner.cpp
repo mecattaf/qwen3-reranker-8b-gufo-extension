@@ -11,7 +11,9 @@
 #include <thread>
 #include <vector>
 
+#include "src/config.hpp"
 #include "src/engine.hpp"
+#include "src/q8/engine_q8.hpp"
 #include "src/prompt.hpp"
 
 namespace gufo::models::qwen3_reranker_8b {
@@ -49,8 +51,12 @@ bool TextOf(const gufo::ext::RerankInput& input, const std::string& what,
 
 class Runner final : public gufo::ext::RerankRunner {
 public:
-  Runner(std::unique_ptr<Engine> engine, std::unique_ptr<PromptBuilder> prompt)
-      : engine_(std::move(engine)), prompt_(std::move(prompt)) {}
+  // Exactly one of `engine` (BF16) and `q8` (Q8_0) is set.
+  Runner(std::unique_ptr<Engine> engine, std::unique_ptr<Q8Engine> q8,
+         std::unique_ptr<PromptBuilder> prompt)
+      : engine_(std::move(engine)),
+        q8_(std::move(q8)),
+        prompt_(std::move(prompt)) {}
 
   gufo::ext::RerankStatus Rerank(
       const gufo::ext::RerankInput& query_input,
@@ -181,7 +187,7 @@ public:
       for (const auto& q : seqs)
         ok = ok && q.size() > pre.size() &&
              std::equal(pre.begin(), pre.end(), q.begin()) &&
-             engine_->Boundary(q) == pre.size();
+             Boundary(q) == pre.size();
       if (ok)
         shared = pre.size();
     }
@@ -195,7 +201,8 @@ public:
     {
       // One request on the device at a time.
       std::lock_guard<std::mutex> lock(device_mutex_);
-      st = engine_->Score(seqs, is_cancelled, &res, &err, shared);
+      st = q8_ ? q8_->Score(seqs, is_cancelled, &res, &err, shared)
+               : engine_->Score(seqs, is_cancelled, &res, &err, shared);
     }
     switch (st) {
       case Status::kOk:
@@ -222,12 +229,19 @@ public:
     return RerankStatus::kOk;
   }
 
-  std::string ModelId() const override { return "qwen3-reranker-8b"; }
+  std::string ModelId() const override {
+    return ModelIdFor(q8_ ? Weights::kQ8 : Weights::kBf16);
+  }
 
   bool device_lost() const noexcept override { return lost_.load(); }
 
 private:
+  std::size_t Boundary(const std::vector<std::int32_t>& ids) const {
+    return q8_ ? q8_->Boundary(ids) : engine_->Boundary(ids);
+  }
+
   std::unique_ptr<Engine> engine_;
+  std::unique_ptr<Q8Engine> q8_;
   std::unique_ptr<PromptBuilder> prompt_;
   std::mutex device_mutex_;
   std::atomic<bool> lost_{false};
@@ -237,15 +251,28 @@ private:
 
 std::unique_ptr<gufo::ext::RerankRunner> CreateRunner(
     const gufo::ext::RerankRunnerOptions& options, std::string* error) {
-  auto engine = Engine::Create(options.model_root, EngineOptions{}, error);
-  if (!engine)
+  Weights weights;
+  if (!WeightsFromOptions(options.provider_options, &weights, error))
     return nullptr;
-  auto prompt = PromptBuilder::Load(
-      options.model_root, static_cast<std::size_t>(engine->config().vocab),
-      error);
+  std::unique_ptr<Engine> engine;
+  std::unique_ptr<Q8Engine> q8;
+  std::size_t vocab = 0;
+  if (weights == Weights::kQ8) {
+    q8 = Q8Engine::Create(options.model_root, Q8EngineOptions{}, error);
+    if (!q8)
+      return nullptr;
+    vocab = static_cast<std::size_t>(q8->config().vocab);
+  } else {
+    engine = Engine::Create(options.model_root, EngineOptions{}, error);
+    if (!engine)
+      return nullptr;
+    vocab = static_cast<std::size_t>(engine->config().vocab);
+  }
+  auto prompt = PromptBuilder::Load(options.model_root, vocab, error);
   if (!prompt)
     return nullptr;
-  return std::make_unique<Runner>(std::move(engine), std::move(prompt));
+  return std::make_unique<Runner>(std::move(engine), std::move(q8),
+                                  std::move(prompt));
 }
 
 }  // namespace gufo::models::qwen3_reranker_8b

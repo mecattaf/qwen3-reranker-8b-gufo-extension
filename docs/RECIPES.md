@@ -81,5 +81,96 @@ and transformers), `MODEL`. The capture is resumable; 40 pairs are enough.
 
 ## 7. After the run
 
-Copy the kit outputs into `docs/evidence/` and update `docs/QUALITY.md` and
-`docs/STATUS.md`.
+Copy the kit outputs into `docs/evidence/`, update `docs/QUALITY.md` and
+`docs/STATUS.md`, fill `registry/qwen3_reranker_8b.json` (revision, digest,
+notes), then tag and file as described in the registry's contribution guide.
+
+## 8. Release 0.2.0: the Q8_0 form
+
+Placeholders as above, plus `$W` (the work directory on the build host that
+holds the locks, the Gufo SDK and the kit), `$K` (the GPU kit, `$KIT`),
+`$B` (`$BUILD`) and `$MODEL` (`$MODEL_DIR`).
+
+### 8.1 Stage and build
+
+```sh
+test ! -e $K/STOP && df -h /nix            # STOP absent; 40 GB free on /nix
+rsync -a --delete --exclude .git/ <worktree>/ <host>:$EXT/
+git -C <worktree> rev-parse HEAD | ssh <host> "cat > $EXT/staged-head.txt"
+# one build at a time, 24 jobs, 32 GiB memory cap, inside the checked dev shell
+flock -w 3600 $W/locks/build.lock systemd-run --user --scope -q \
+  -p MemoryMax=32G -p MemorySwapMax=0 -- nice -n 10 \
+  nix develop $W/sdk/checked-profile --command env JOBS=24 \
+  bash $W/sdk/bin/intree.sh configure $EXT $B
+# the same with `build $EXT $B` in place of `configure $EXT $B`
+```
+
+The build covers all thirteen manifest targets, the device test
+`qwen3_reranker_8b_q8_ops_hip_test` included. HIP objects compile without a
+GPU.
+
+### 8.2 CPU tests
+
+```sh
+flock -w 3600 $W/locks/ref.lock systemd-run --user --scope -q \
+  -p MemoryMax=16G -p MemorySwapMax=0 -- nice -n 10 \
+  nix develop $W/sdk/checked-profile --command <runtime isolation wrapper> -- \
+  env HIP_VISIBLE_DEVICES= ROCR_VISIBLE_DEVICES= CUDA_VISIBLE_DEVICES= \
+  ctest --test-dir $B -L cpu -LE 'gpu|hip|npu' -R '^qwen3_reranker_8b\.' --output-on-failure
+```
+
+Seven tests pass or skip: probe, config (the weights option), prompt, plan,
+q8_quantize, q8_weights (synthetic checkpoints), cpuref (skips without the
+model). Run them through a runtime isolation wrapper (a private runtime
+directory) so a live session's runtime directory is never touched.
+
+### 8.3 Warm the weights, then the kit jobs
+
+Warm first, outside the lane, so a job does not hold the device while it reads
+from the network:
+
+```sh
+cat $MODEL/*.safetensors > /dev/null        # on the build host, in the background
+```
+
+Every kit job is launched in the background, from the machine that drives the
+build host, as
+
+```sh
+<runtime isolation wrapper, with the GPU render node> -- env WAIT=3600 [VARS] \
+  bash --noprofile --norc $K/gpu_job.sh <step-id> $K/payloads/<payload>.sh <max_s> <need_GiB>
+```
+
+Copy the payload into `$K/payloads/` first. Exit 75 or 76 means the lane was
+busy or production loaded a model: wait and relaunch.
+
+| Step | Payload | Kit arguments | Environment |
+|---|---|---|---|
+| `rr8b-q8-gpu-all`: ops, parity-q8, serve-q8, bench-q8, bench-bf16 | `tools/kit/rr8b-q8-gpu-all.sh` | `1500 18` (13 for a Q8-only job: `SKIP_BF16=1`) | `EXT=$EXT B=$B MODEL=$MODEL M=<store with home/ and store/ of the SDK-route install> GUFO=<gufo binary> PY=<python3>` |
+| `rr8b-q8-ref` (CPU lane, diagnostic) | `tools/kit/rr8b-q8-ref.sh` | `3000 33` | `LANE=cpu WORK=$W EXT=$EXT PY=<python3 with torch and transformers> MODEL=$MODEL REF_OUT=<output dir>` |
+| `rr8b-url-smoke-q8` (after the tag) | `tools/kit/rr8b-q8-url-smoke.sh` | `900 18` | `W=$W MODEL=$MODEL R=<store of the by-URL install, with out/install.log> EXPECT_ID=qwen3-reranker-8b` (0.2.0 serves BF16 by default; the job then also serves `q8_0` unless `Q8_ALSO=0`; declare 18) |
+
+- `rr8b-q8-gpu-all` runs `ops` first and stops if it fails; the later steps run
+  only when the Q8 engine passes G1r. Every step passes its weights option
+  explicitly, so flipping a release constant does not change a measurement.
+  Output: `ops/`, `parity-q8/` (`report-q8.json`, `dump-q8.json`,
+  `compare-q8.txt`, `compare-q8-vs-q8round.txt` when the reference is
+  present), `serve-q8/`, `bench-q8/`, `bench-bf16/` (each with `load.txt`,
+  `*.peak.txt` for peak GTT and server RSS, `*.mem.tsv`), plus `phases.txt`.
+  If G1r passes but a check fails, the parity step reruns once with `--safe`
+  (one pair per batch).
+- The CPU reference runs one hour at most and is the first thing to drop. Its
+  earlier FP32 form took 977 s; the Q8-rounded form adds the rounding of
+  6.95e9 weights. Results go to `tests/goldens/r8b-q8round/`.
+- `need_GiB` 18 covers the last step, which loads BF16 (15.3 GB of weights);
+  13 covers the Q8-only job (11.9 GB peak GTT measured). The smoke serves the
+  default (BF16 in 0.2.0) and then `q8_0`, one after the other: declare 18.
+
+### 8.4 After the run
+
+Copy the kit outputs into `docs/evidence/` (scrubbed of host names and paths),
+fill the Q8 rows of `docs/QUALITY.md` and `docs/STATUS.md`, apply the default
+rule of `docs/QUALITY.md` to `kQ8Offered` and `kQ8Default` in `src/config.hpp`
+(a CPU rebuild, the CPU tests and the by-URL smoke are enough after that),
+update `registry/qwen3_reranker_8b.json` (the 0.2.0 release), then tag `v0.2.0`
+and file it on the existing registry pull request.

@@ -1,0 +1,3 @@
+job rr8b-q8-gpu-all start 2026-12-13T08:22:14Z lane=gpu payload=$KIT/payloads/rr8b-q8-gpu-all.sh max=1500 need=18GiB wait=3600s
+waiting: the lane is in use (08:22:34Z)
+admitted: slot=gpu need=18GiB running cpu jobs=0GiB device share=0GiB at 08:22:37Z

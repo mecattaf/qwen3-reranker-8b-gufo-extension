@@ -1,0 +1,6 @@
+loaded in 2.31 s (bf16), weight bytes 14.262 GiB
+LOAD sec=2.31 weight_bytes=15313946880 weights=bf16
+RESULT rep=0 pairs=8 tokens=2406 sec=1.0951 tok_s=2197 device_bytes=15497901652 weights=bf16
+RESULT rep=1 pairs=8 tokens=2406 sec=1.0554 tok_s=2280 device_bytes=15497901652 weights=bf16
+RESULT rep=2 pairs=8 tokens=2406 sec=1.0557 tok_s=2279 device_bytes=15497901652 weights=bf16
+bench-8x300 rc=0

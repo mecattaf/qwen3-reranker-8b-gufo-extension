@@ -1,0 +1,5 @@
+/v1/rerank q00: 8 docs, usage {'prompt_tokens': 3941, 'total_tokens': 3941}
+/v2/rerank q00: 8 docs, usage {'prompt_tokens': 3941, 'total_tokens': 3941}
+/v1/rerank: pass, 8 pairs, max |dP| 0.018580394836028913, mean 0.0034787939538773573, 0 order violations
+/v2/rerank: pass, 8 pairs, max |dP| 0.018580394836028913, mean 0.0034787939538773573, 0 order violations
+serve_parity rc=0

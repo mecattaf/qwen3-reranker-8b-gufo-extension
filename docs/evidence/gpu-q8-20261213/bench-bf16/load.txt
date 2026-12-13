@@ -1,0 +1,3 @@
+LOAD sec=2.31 weight_bytes=15313946880 weights=bf16
+LOAD sec=2.31 weight_bytes=15313946880 weights=bf16
+LOAD sec=2.31 weight_bytes=15313946880 weights=bf16

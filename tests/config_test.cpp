@@ -105,6 +105,50 @@ int main() {
   Expect(!Load(base / "garbage", "{not json", &none, &err) && !err.empty(),
          "an unparsable config.json is an error");
 
+  // Weight precision option.
+  {
+    Weights w = Weights::kBf16;
+    std::string e;
+    Expect(ResolveWeights(nullptr, true, true, &w, &e) && w == Weights::kQ8,
+           "no option, default on: q8_0");
+    Expect(ResolveWeights(nullptr, true, false, &w, &e) && w == Weights::kBf16,
+           "no option, default off: bf16");
+    Expect(ResolveWeights(nullptr, false, true, &w, &e) && w == Weights::kBf16,
+           "no option, q8_0 not offered: bf16");
+    const std::string q8 = "q8_0", bf = "bf16", bad = "q4_0", up = "Q8_0";
+    Expect(ResolveWeights(&q8, true, false, &w, &e) && w == Weights::kQ8,
+           "q8_0 selects Q8");
+    Expect(ResolveWeights(&bf, true, true, &w, &e) && w == Weights::kBf16,
+           "bf16 selects BF16 against a Q8 default");
+    e.clear();
+    Expect(!ResolveWeights(&bad, true, true, &w, &e) &&
+               e.find("q8_0") != std::string::npos &&
+               e.find("bf16") != std::string::npos &&
+               e.find(bad) != std::string::npos,
+           "a bad value is an error naming both values");
+    Expect(!ResolveWeights(&up, true, true, &w, &e),
+           "values are exact (Q8_0 is refused)");
+    e.clear();
+    Expect(!ResolveWeights(&q8, false, true, &w, &e) &&
+               e.find("not available") != std::string::npos,
+           "q8_0 is refused with a plain error when not offered");
+    Expect(ResolveWeights(&bf, false, true, &w, &e) && w == Weights::kBf16,
+           "bf16 is accepted when q8_0 is not offered");
+
+    gufo::ext::ParsedOptions po;
+    Expect(WeightsFromOptions(po, &w, &e) &&
+               w == (kQ8Default && kQ8Offered ? Weights::kQ8 : Weights::kBf16),
+           "options without the key follow the release default");
+    po[std::string(kWeightsOption)] = std::string("bf16");
+    Expect(WeightsFromOptions(po, &w, &e) && w == Weights::kBf16,
+           "options with bf16");
+    po[std::string(kWeightsOption)] = std::string("nope");
+    Expect(!WeightsFromOptions(po, &w, &e), "options with a bad value");
+    Expect(std::string(ModelIdFor(Weights::kQ8)) == "qwen3-reranker-8b-q8" &&
+               std::string(ModelIdFor(Weights::kBf16)) == "qwen3-reranker-8b",
+           "model ids");
+  }
+
   if (const char* env = std::getenv("QWEN3_RERANKER_8B_MODEL");
       env != nullptr && env[0] != '\0') {
     ModelConfig real;

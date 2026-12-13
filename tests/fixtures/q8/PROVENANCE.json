@@ -1,0 +1,14 @@
+{
+  "values": 8192,
+  "blocks": 256,
+  "layout": "GGUF Q8_0: 34-byte blocks of 32 values, binary16 d first, int8 q",
+  "formula": "d = amax/127 (float32); id = 1/d; q = roundf(x*id) half away from zero; d stored as binary16 RNE",
+  "generator": "tools/reference/make_q8_fixture.py (numpy 2.4.4), seed 20261213",
+  "bf16": "values.bf16 is values.f32 rounded to bfloat16, nearest even, little-endian",
+  "ggml_cross_check": "ggml formula, gguf-py not available",
+  "sha256": {
+    "values.f32": "9e156842c8b9a2de472641e11238de4625e26120ac68cee3665cf736fefc65ef",
+    "values.bf16": "a99ef8a48032d0cf4bff4571f3bde59eebe7e23a324604267d686e1eed1b61fd",
+    "blocks.q8": "dd5c69bc0be2a04c5e3ab2a0eb0a0c94390d46db7930e5cfc865ae0031e23dde"
+  }
+}
