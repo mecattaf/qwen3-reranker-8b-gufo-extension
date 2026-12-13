@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compare an engine margin dump with the fp32 reference: |dmargin| stats, rank agreement.
+"""Qwen3-Reranker-8B r8b set. From Gufo (MIT, Copyright (c) 2026 gufo contributors).
+Compare an engine margin dump with the fp32 reference: |dmargin| stats, rank agreement.
 usage: compare_ref.py DUMP tests/goldens/<set>/ref_fp32.json tests/goldens/<set>/pairs.json [--tol MAX_ABS]
 DUMP is the --out of qwen3_reranker_bench."""
 import json, sys, itertools, statistics as st
@@ -22,7 +23,7 @@ for s, ps in bysets.items():
         r = ref[x["id"]]["margin"] - ref[y["id"]]["margin"]; e = dump[x["id"]]["margin"] - dump[y["id"]]["margin"]
         if r * e > 0: c += 1
         elif r * e < 0: dsc += 1
-    taus.append((c - dsc) / max(1, c + dsc))
+    if len(ps) > 1: taus.append((c - dsc) / max(1, c + dsc))
 print(f"queries {tot}  top-1 agree {top1}/{tot}  top-5 overlap {top5/tot:.3f}  Kendall tau mean {st.mean(taus):.4f} min {min(taus):.4f}")
 if tol is not None:
     bad = [i for i in ids if d[i] > tol]

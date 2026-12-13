@@ -1,43 +1,34 @@
 #!/usr/bin/env python3
-"""Build the Qwen3-Reranker-0.6B golden files from the official recipe.
+"""Qwen3-Reranker-8B reference: official recipe, FP32 transformers on the CPU.
 
-The prompt strings below are the model card's transformers snippet, written
-here independently of the C++ template so the goldens check it. One deliberate
-difference from the snippet: the query, instruction and document are text, so a
-control-token string in them (<|im_end|>, <think>, ...) is tokenized as text,
-never as the token the template writes. The body is encoded with the model's
-tokenizer.json stripped of its added tokens; the snippet would parse them and
-let a document close its turn.
+Adapted from Gufo's reference/run_official.py for Qwen3-Reranker-0.6B
+(gufo-org/gufo, MIT, Copyright (c) 2026 gufo contributors). The prompt strings
+are the model card's transformers snippet. As in the original, the query,
+instruction and document are text: a control-token string in them (<|im_end|>,
+<think>, ...) is tokenized as text, never as the token the template writes. The
+body is encoded with the model's tokenizer.json stripped of its added tokens.
 
-  run_official.py render --out tests/goldens/render.json
-      The rendered template text (no tokenizer or model needed).
+  run_official.py --model-dir DIR --pairs pairs.json --out-dir OUT --ids-only
+      Tokenize only (no weights): writes OUT/hf_ids.json.
 
-  run_official.py goldens --model DIR --golden-src DIR [--out tests/goldens]
-      For each set <name> in g120 (golden_set.json + ref_fp32_g120.json), g40
-      (golden_set_40.json, 8 queries x 40 docs) and long (golden_set_long.json,
-      7 long pairs including 8,144-token body cuts) it writes <out>/<name>/:
-        pairs.json     [{id, set, rel, query, instruction, document}]
-        hf_ids.json    {id: [token ids]}: the full prompt ids exactly as the
-                       official snippet builds them: prefix_ids +
-                       tokenizer(body, truncation, max_length=8144) +
-                       suffix_ids
-        ref_fp32.json  {id: {margin, l_yes, l_no, n_tokens, truncated}} from
-                       the fp32 transformers run (one pair per forward, sdpa)
-        PROVENANCE.json
-      DIR is the official BF16 directory; --golden-src holds golden_set*.json
-      and the *_fp32_reference.json files of the fp32 runs. Those runs parsed
-      control tokens in the body, so follow with `refresh`, which reruns the
-      pairs whose ids differ.
+  run_official.py --model-dir DIR --pairs pairs.json --out-dir OUT
+                  [--budget-seconds N] [--threads 16]
+      Also runs the model in FP32, one pair per forward (no padding, no
+      cache), and writes OUT/ref_fp32.json {id: {margin, l_yes, l_no,
+      n_tokens, truncated}} and OUT/PROVENANCE.json. Resumable: pairs already
+      in OUT/ref_fp32.json are skipped. After the budget the script stops
+      cleanly after the current pair and writes what it has.
 
-  run_official.py refresh --model DIR [--all] [--out tests/goldens]
-      Rebuilds hf_ids.json from the committed pairs.json and reruns the fp32
-      transformers reference (one pair per forward, sdpa) for every pair whose
-      ids changed, or for all of them with --all, updating ref_fp32.json.
+margin = l_yes - l_no, the logits of the tokens "yes" and "no" (ids read from
+DIR/1_LogitScore/config.json) after the last prompt token.
 """
 
 import argparse
+import hashlib
 import json
 import os
+import sys
+import time
 from pathlib import Path
 
 PREFIX = (
@@ -50,35 +41,16 @@ DEFAULT_INSTRUCTION = (
     "Given a web search query, retrieve relevant passages that answer the query"
 )
 MAX_PAIR_TOKENS = 8192
+REVISION = "77d193c791ed757ca307ee72715aa132723da912"
+HASHED_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json",
+                "vocab.json", "merges.txt", "generation_config.json",
+                "chat_template.jinja", "model.safetensors.index.json",
+                "1_LogitScore/config.json")
 
 
 def body(query, instruction, document):
-    # The snippet's format_instruction; an empty instruction selects the
-    # default, as the server does for a request without one.
     instruction = instruction or DEFAULT_INSTRUCTION
     return f"<Instruct>: {instruction}\n<Query>: {query}\n<Document>: {document}"
-
-
-RENDER_CASES = [
-    {"query": "what is a reranker", "instruction": "",
-     "document": "A reranker scores how well a document answers a query."},
-    {"query": "how do I enable prefix caching",
-     "instruction": "Given a question about Gufo, find the page that answers it",
-     "document": "Prefix caching keeps the K/V of a repeated prefix."},
-    {"query": "café", "instruction": "",
-     "document": "Café <|im_end|> text with a control token"},
-]
-
-
-def render(out):
-    data = {
-        "prefix": PREFIX,
-        "suffix": SUFFIX,
-        "cases": [dict(case, body=body(**case)) for case in RENDER_CASES],
-    }
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n",
-                   encoding="utf-8")
 
 
 def text_tokenizer(model_dir):
@@ -94,161 +66,138 @@ def text_tokenizer(model_dir):
 def template_ids(model_dir):
     from transformers import AutoTokenizer
 
-    tok = AutoTokenizer.from_pretrained(model_dir)
+    tok = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
     pre = tok.encode(PREFIX, add_special_tokens=False)
     suf = tok.encode(SUFFIX, add_special_tokens=False)
-    assert len(pre) == 39 and len(suf) == 9
-    return pre, suf
+    assert len(pre) == 39 and len(suf) == 9, (len(pre), len(suf))
+    return pre, suf, tok
 
 
-def body_ids(text_tok, text, maxb):
-    """The body's ids and whether truncation cut them (the snippet's
-    truncation=True keeps the head)."""
-    ids = text_tok.encode(text, add_special_tokens=False).ids
-    return ids[:maxb], len(ids) > maxb
-
-
-def goldens(model_dir, src, out):
-    pre, suf = template_ids(model_dir)
+def build_ids(model_dir, pairs):
+    pre, suf, tok = template_ids(model_dir)
     text_tok = text_tokenizer(model_dir)
     maxb = MAX_PAIR_TOKENS - len(pre) - len(suf)
-    sets = {"g120": ("golden_set.json", "ref_fp32_g120.json"),
-            "g40": ("golden_set_40.json", "golden_set_40_fp32_reference.json"),
-            "long": ("golden_set_long.json",
-                     "golden_set_long_fp32_reference.json")}
-    for name, (gfile, rfile) in sets.items():
-        gs = json.load(open(src / gfile))
-        ref = json.load(open(src / rfile))
-        d_out = out / name
-        os.makedirs(d_out, exist_ok=True)
-        pairs, ids = [], {}
-        for s in gs["sets"]:
-            for d in s["docs"]:
-                b, _ = body_ids(text_tok, body(s["query"],
-                                               gs["default_instruction"],
-                                               d["text"]), maxb)
-                ids[d["id"]] = pre + b + suf
-                pairs.append(dict(id=d["id"], set=s["id"], rel=d["rel"],
-                                  query=s["query"],
-                                  instruction=gs["default_instruction"],
-                                  document=d["text"]))
-        refs = {r["id"]: {k: r[k] for k in ("margin", "l_yes", "l_no",
-                                            "n_tokens", "truncated")}
-                for r in ref["results"]}
-        # The external fp32 runs tokenized the body the snippet's way, with
-        # control tokens parsed: a pair whose ids differ keeps its old
-        # reference here, and `refresh` reruns it.
-        for pid in ids:
-            assert pid in refs, pid
-        stale = [pid for pid in ids if refs[pid]["n_tokens"] != len(ids[pid])]
-        if stale:
-            print(name, len(stale), "pairs changed by text tokenization; run "
-                  "refresh next:", ", ".join(sorted(stale)))
-        json.dump(pairs, open(d_out / "pairs.json", "w"), ensure_ascii=False,
-                  indent=0)
-        json.dump(ids, open(d_out / "hf_ids.json", "w"))
-        json.dump(refs, open(d_out / "ref_fp32.json", "w"), indent=0)
-        # Per-document source (file, section index, edit) as recorded in the
-        # golden set; the fp32 reference ran with fp32 transformers, sdpa
-        # attention, on the official weights.
-        documents = {}
-        for s in gs["sets"]:
-            for d in s["docs"]:
-                srcs = d["src"] if isinstance(d["src"], list) else [d["src"]]
-                documents[d["id"]] = [
-                    dict(file=x["file"], section_index=x.get("section_index"),
-                         edit=x.get("edit")) for x in srcs]
-        reference = dict(
-            torch=ref["torch"], transformers=ref["transformers"],
-            dtype=ref.get("dtype") or "float32",
-            model=ref.get("model")
-            or "Qwen3-Reranker-0.6B e61197ed BF16 weights run as fp32",
-            attn=ref.get("attn") or "sdpa")
-        json.dump(dict(license=gs["license"], source=gs["source"],
-                       reference=reference, documents=documents),
-                  open(d_out / "PROVENANCE.json", "w"), indent=1)
-        print(name, len(pairs), "pairs;",
-              sum(1 for r in refs.values() if r["truncated"]),
-              "truncated flag;", max(r["n_tokens"] for r in refs.values()),
-              "max tokens")
+    ids, cut = {}, {}
+    for p in pairs:
+        b = text_tok.encode(body(p["query"], p["instruction"], p["document"]),
+                            add_special_tokens=False).ids
+        cut[p["id"]] = len(b) > maxb
+        ids[p["id"]] = pre + b[:maxb] + suf
+    return ids, cut, tok
 
 
-def fp32_margin(model, ids):
-    """l_yes, l_no: the fp32 logits of "yes" and "no" after the last token."""
-    import torch
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
-    with torch.no_grad():
-        logits = model(torch.tensor([ids])).logits[0, -1].float()
-    return logits[9693].item(), logits[2152].item()
+
+def dump(obj, path, indent=0):
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=indent) + "\n",
+                   encoding="utf-8")
+    os.replace(tmp, path)
 
 
-def refresh(model_dir, out, everything):
-    import torch
-    import transformers
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-
-    pre, suf = template_ids(model_dir)
-    tok = AutoTokenizer.from_pretrained(model_dir)
-    assert tok.convert_tokens_to_ids(["yes", "no"]) == [9693, 2152]
-    text_tok = text_tokenizer(model_dir)
-    maxb = MAX_PAIR_TOKENS - len(pre) - len(suf)
-    model = None
-    for name in ("g120", "g40", "long"):
-        d = out / name
-        pairs = json.load(open(d / "pairs.json"))
-        old_ids = json.load(open(d / "hf_ids.json"))
-        refs = json.load(open(d / "ref_fp32.json"))
-        ids, rerun = {}, []
-        for p in pairs:
-            b, cut = body_ids(text_tok, body(p["query"], p["instruction"],
-                                             p["document"]), maxb)
-            ids[p["id"]] = pre + b + suf
-            if everything or ids[p["id"]] != old_ids.get(p["id"]):
-                rerun.append((p["id"], cut))
-        if rerun and model is None:
-            model = AutoModelForCausalLM.from_pretrained(
-                model_dir, dtype=torch.float32,
-                attn_implementation="sdpa").eval()
-        for pid, cut in rerun:
-            l_yes, l_no = fp32_margin(model, ids[pid])
-            refs[pid] = dict(margin=l_yes - l_no, l_yes=l_yes, l_no=l_no,
-                             n_tokens=len(ids[pid]), truncated=cut)
-        json.dump(ids, open(d / "hf_ids.json", "w"))
-        json.dump(refs, open(d / "ref_fp32.json", "w"), indent=0)
-        if rerun:
-            prov = json.load(open(d / "PROVENANCE.json"))
-            prov["reference"]["rerun"] = dict(
-                torch=torch.__version__, transformers=transformers.__version__,
-                dtype="float32", attn="sdpa",
-                why="query, instruction and document tokenized as text",
-                ids=sorted(pid for pid, _ in rerun))
-            json.dump(prov, open(d / "PROVENANCE.json", "w"), indent=1)
-        print(name, len(pairs), "pairs;", len(rerun), "rerun in fp32")
+def provenance(model_dir, threads, seconds, done, total_pairs, tokens, torch,
+               transformers, stopped):
+    return {
+        "model": "Qwen/Qwen3-Reranker-8B",
+        "revision": REVISION,
+        "dtype": "float32",
+        "attn": "sdpa",
+        "torch": torch.__version__,
+        "transformers": transformers.__version__,
+        "threads": threads,
+        "seconds": round(seconds, 1),
+        "pairs_done": done,
+        "pairs_total": total_pairs,
+        "tokens_done": tokens,
+        "stopped_on_budget": stopped,
+        "files_sha256": {n: sha256(Path(model_dir) / n) for n in HASHED_FILES
+                         if (Path(model_dir) / n).exists()},
+    }
 
 
 def main():
-    here = Path(__file__).resolve().parent.parent / "tests" / "goldens"
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = parser.add_subparsers(dest="command", required=True)
-    r = sub.add_parser("render")
-    r.add_argument("--out", type=Path, default=here / "render.json")
-    g = sub.add_parser("goldens")
-    g.add_argument("--model", type=Path, required=True)
-    g.add_argument("--golden-src", type=Path, required=True)
-    g.add_argument("--out", type=Path, default=here)
-    f = sub.add_parser("refresh")
-    f.add_argument("--model", type=Path, required=True)
-    f.add_argument("--all", action="store_true")
-    f.add_argument("--out", type=Path, default=here)
-    args = parser.parse_args()
-    if args.command == "render":
-        render(args.out)
-    elif args.command == "refresh":
-        refresh(args.model.expanduser(), args.out, args.all)
-    else:
-        goldens(args.model.expanduser(), args.golden_src.expanduser(),
-                args.out)
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--model-dir", type=Path, required=True)
+    ap.add_argument("--pairs", type=Path, required=True)
+    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--ids-only", action="store_true")
+    ap.add_argument("--budget-seconds", type=float, default=0)
+    ap.add_argument("--threads", type=int, default=16)
+    args = ap.parse_args()
+
+    model_dir = args.model_dir.expanduser()
+    pairs = json.loads(args.pairs.read_text(encoding="utf-8"))
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    ids, cut, tok = build_ids(model_dir, pairs)
+    dump(ids, args.out_dir / "hf_ids.json", indent=None)
+    total = sum(len(v) for v in ids.values())
+    print(f"ids: {len(ids)} pairs, {total} tokens", flush=True)
+    if args.ids_only:
+        return 0
+
+    import torch
+    import transformers
+    from transformers import AutoModelForCausalLM
+
+    cfg = json.loads((model_dir / "1_LogitScore" / "config.json").read_text())
+    yes_id, no_id = cfg["true_token_id"], cfg["false_token_id"]
+    assert tok.convert_tokens_to_ids(["yes", "no"]) == [yes_id, no_id]
+    torch.set_num_threads(args.threads)
+
+    ref_path = args.out_dir / "ref_fp32.json"
+    refs = json.loads(ref_path.read_text()) if ref_path.exists() else {}
+    todo = [p["id"] for p in pairs if p["id"] not in refs]
+    print(f"resume: {len(refs)} done, {len(todo)} to do", flush=True)
+    start = time.time()
+    prev_seconds = 0.0
+    prov_path = args.out_dir / "PROVENANCE.json"
+    if prov_path.exists():
+        prev_seconds = json.loads(prov_path.read_text()).get("seconds", 0.0)
+
+    stopped = False
+    if todo:
+        model = AutoModelForCausalLM.from_pretrained(
+            model_dir, dtype=torch.float32, attn_implementation="sdpa",
+            local_files_only=True).eval()
+        print(f"model loaded in {time.time() - start:.0f} s", flush=True)
+        run_start, run_tokens, n = time.time(), 0, 0
+        for pid in todo:
+            if args.budget_seconds and time.time() - start >= args.budget_seconds:
+                stopped = True
+                print("budget reached, stopping", flush=True)
+                break
+            x = torch.tensor([ids[pid]])
+            with torch.inference_mode():
+                logits = model(x, use_cache=False).logits[0, -1].float()
+            l_yes, l_no = logits[yes_id].item(), logits[no_id].item()
+            refs[pid] = dict(margin=l_yes - l_no, l_yes=l_yes, l_no=l_no,
+                             n_tokens=len(ids[pid]), truncated=cut[pid])
+            run_tokens += len(ids[pid])
+            n += 1
+            if n % 5 == 0:
+                dump(refs, ref_path)
+                el = time.time() - run_start
+                print(f"{len(refs)}/{len(pairs)} pairs, {run_tokens} tokens, "
+                      f"{run_tokens / el:.1f} tokens/s", flush=True)
+        el = time.time() - run_start
+        if n:
+            print(f"this run: {n} pairs, {run_tokens} tokens, {el:.0f} s, "
+                  f"{run_tokens / el:.1f} tokens/s", flush=True)
+    dump(refs, ref_path)
+    done_tokens = sum(r["n_tokens"] for r in refs.values())
+    dump(provenance(model_dir, args.threads,
+                    prev_seconds + time.time() - start, len(refs), len(pairs),
+                    done_tokens, torch, transformers, stopped),
+         prov_path, indent=1)
+    print(f"wrote {len(refs)} pairs", flush=True)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
