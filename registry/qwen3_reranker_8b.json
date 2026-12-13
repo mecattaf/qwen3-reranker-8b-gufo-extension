@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "name": "qwen3_reranker_8b",
+  "description": "Qwen3-Reranker-8B text reranking from the official BF16 safetensors on AMD Ryzen AI Max (gfx1151), served through gufo serve rerank",
+  "homepage": "https://github.com/mecattaf/qwen3-reranker-8b-gufo-extension",
+  "license": "MIT AND Apache-2.0",
+  "maintainers": [
+    "@mecattaf"
+  ],
+  "source": "https://github.com/mecattaf/qwen3-reranker-8b-gufo-extension",
+  "base_model": "Qwen3-Reranker 8B",
+  "quantization": [
+    "BF16"
+  ],
+  "drafting": [],
+  "image_input": false,
+  "releases": [
+    {
+      "version": "0.1.0",
+      "revision": "",
+      "digest": "",
+      "api_version": ">= 0.3.76",
+      "platforms": [
+        "linux"
+      ],
+      "notes": "DRAFT: revision and digest are left for the filer, and the notes are written from docs/STATUS.md after the device round. Written, compiled and CPU-tested; no device result is claimed here yet."
+    }
+  ]
+}

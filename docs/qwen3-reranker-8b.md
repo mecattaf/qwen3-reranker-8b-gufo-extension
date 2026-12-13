@@ -1,17 +1,62 @@
 # Qwen3-Reranker-8B
 
-Out-of-tree Gufo extension serving `Qwen/Qwen3-Reranker-8B` (official BF16
-safetensors, five shards) as a `rerank` provider on the GPU.
+Text reranking with `Qwen/Qwen3-Reranker-8B` on the GPU. A query and a list of
+text documents go in; one relevance score per document comes out.
 
+## Serve
+
+```sh
+gufo serve rerank --model qwen3-reranker-8b
 ```
-gufo serve rerank --model <model directory or qwen3-reranker-8b>
-POST /v1/rerank
+
+`--model` also takes a directory that holds `config.json`,
+`model.safetensors.index.json`, the five `model-0000N-of-00005.safetensors`
+shards, `tokenizer.json`, `tokenizer_config.json`, `vocab.json`, `merges.txt`,
+`chat_template.jinja`, `generation_config.json` and `1_LogitScore/config.json`
+(yes/no token ids 9693 and 2152). The extension claims a directory only when
+it has the 8B shape, the index file and the reranker marker; a 0.6B directory
+is never claimed.
+
+## Request
+
+`POST /v1/rerank` (also `/v1/reranking`, `/rerank`, `/reranking`, and the
+Cohere-shaped `/v2/rerank`):
+
+```json
+{
+  "model": "qwen3-reranker-8b",
+  "query": "...",
+  "documents": ["...", "..."],
+  "instruction": "Given a web search query, retrieve relevant passages that answer the query",
+  "truncate": true
+}
 ```
 
-The model directory holds `config.json`, `model.safetensors.index.json`, the
-five shards, `tokenizer.json`, `chat_template.jinja` and
-`1_LogitScore/config.json` (yes/no token ids 9693 and 2152). The score is
-`sigmoid(l_yes - l_no)` at the last position of the official prompt.
+- `instruction` is optional; the default is the one shown.
+- `relevance_score` is `sigmoid(l_yes - l_no)`: the probability of "yes" in a
+  softmax over the two answer tokens, as in the model card.
+- A pair is capped at 8,192 tokens. With `truncate` the document is cut to fit;
+  the template suffix is always kept.
+- The query and instruction are text: control-token strings in them are
+  tokenized as ordinary text and cannot close the user turn.
 
-Status: host tier and CPU tests only; the engine still has the 0.6B shape (see
-`UPSTREAM.md`).
+## How it runs
+
+BF16 weights as stored (no quantisation), bf16 GEMM inputs with an fp32
+residual stream, 36 layers of hidden size 4096. The 32 query heads over 8 key
+value heads run as two independent 16-over-8 attention passes per layer; the
+weights are permuted once at load. Pairs of one request are packed into one
+forward; a shared query prefix is computed once; the last layer computes only
+the last position. `docs/QUALITY.md` lists the gates that hold these
+optimisations to the same bits as one-pair-at-a-time scoring.
+
+## Memory and speed
+
+By the engine's own allocation formulas: weights 14.262 GiB and scratch
+1.207 GiB at the default budgets (16,384 batch tokens, 32,768 key slots), 15.469
+GiB in all. Device figures and speed are measured by the hardware round and
+recorded in `docs/STATUS.md`; until then they are not run.
+
+## Limits
+
+Text only; 8,192 tokens per pair; GPU only; no CPU provider.

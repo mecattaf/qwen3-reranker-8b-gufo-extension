@@ -24,6 +24,18 @@ manifest and lock-file shape, `extension.cmake`) follows
 `twstagg/qwen3-embedding-gufo-extension` at `6311256`, which already moved the
 same engine out of tree.
 
+## Test passages
+
+`tests/goldens/**/pairs.json` hold verbatim sections of Gufo's MIT-licensed
+documentation (Copyright (c) 2026 gufo contributors). They are kept byte for
+byte, because the reference token ids depend on them; they mention the
+hardware and paths of that documentation.
+
+## qwen3-embedding-8b extension
+
+`tools/serve_parity.py`, `tools/serve_bench.py` and the shape of the kit
+payloads follow the same author's qwen3-embedding-8b extension (MIT).
+
 ## Qwen3-Reranker-8B weights
 
 The weights, tokenizer and chat template of `Qwen/Qwen3-Reranker-8B` are

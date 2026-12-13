@@ -85,6 +85,16 @@ the donor's engine test and goldens).
 | `tests/cpuref_test.cpp`, `tests/support/cpu_forward.{hpp,cpp}` | new | Test oracle only: fp32 CPU forward of the real checkpoint in the engine layout against the FP32 reference margins. |
 | `tests/bench/bench.cpp` | `tests/bench/bench.cpp` | Load seconds, weight and device bytes, `--json`, `--safe`, `--kv-slots`, `--layers`, `--pairs`/`--query-set`. |
 
+## Integration package: reference, tools and kit payloads
+
+| Path | Origin | Change |
+|---|---|---|
+| `tests/goldens/r8b/` | new | The frozen 81-pair set: `pairs.json` (cut from the donor's g120, long and g40 goldens, which are verbatim sections of Gufo's MIT documentation), `hf_ids.json`, `ref_fp32.json`, `PROVENANCE.json`. |
+| `reference/run_official.py`, `tests/oracle/compare_ref.py` | donor `reference/run_official.py`, `tests/oracle/` | `--model-dir`, `--pairs`, `--out`, `--ids-only`, `--budget-seconds`, resumable capture, tokens per second; the comparison reads `{id: {margin}}` dumps. |
+| `tools/serve_parity.py`, `tools/serve_bench.py` | adapted from the qwen3-embedding-8b extension's `tools/reference/serve_{parity,bench}.py` | `/v1/rerank` and `/v2/rerank`; `--sets` and `--max-docs` select one query. |
+| `tools/kit/rr8b-*.sh` | modelled on that extension's GPU payloads | Payloads for the FP32 reference and the four device steps; they take every path from the environment. |
+| `tests/prompt_test.cpp` | donor test | Gate G3: with the model directory, the C++ prompt ids of all 81 r8b pairs equal `hf_ids.json`. |
+
 ## Disclosure
 
 Gufo maintainers moved the 0.6B model into core. This repository keeps the

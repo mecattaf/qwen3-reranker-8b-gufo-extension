@@ -38,5 +38,5 @@ Pairs and the prompt come from Gufo (MIT, Copyright (c) 2026 gufo
 contributors).
 
 The pair documents are verbatim sections of Gufo's public documentation. They
-mention the hardware family and example paths such as `/home/gufo/...`; those
-are the sources' own text, kept verbatim, and no host of this project.
+mention hardware and example paths of the Gufo documentation; that text is the
+sources' own, kept verbatim, and names no host of this project.

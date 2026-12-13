@@ -11,6 +11,7 @@ probabilities differ by more than --tol (closer ones may swap).
     python3 -I tools/serve_parity.py --url http://127.0.0.1:8080 \
         --pairs tests/goldens/r8b/pairs.json --ref $OUT/ref_fp32.json \
         --model qwen3-reranker-8b --out parity.json [--routes v1,v2] [--tol 0.03]
+        [--sets q00 --max-docs 8]
 
 Pairs without a reference entry (a partial capture) are skipped and counted.
 Standard library only.
@@ -44,13 +45,17 @@ def rerank(url, route, body):
             return err.code, {"raw": raw[:500]}
 
 
-def groups(pairs, ref):
+def groups(pairs, ref, sets=None, max_docs=None):
     by, skipped = {}, 0
     for p in pairs:
+        if sets and p["set"] not in sets:
+            continue
         if p["id"] in ref:
             by.setdefault(p["set"], []).append(p)
         else:
             skipped += 1
+    if max_docs:
+        by = {k: v[:max_docs] for k, v in by.items()}
     return by, skipped
 
 
@@ -101,10 +106,13 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--tol", type=float, default=0.03)
     ap.add_argument("--routes", default="v1,v2")
+    ap.add_argument("--sets", default="", help="comma list of query sets (default all)")
+    ap.add_argument("--max-docs", type=int, default=0, help="first N documents per set")
     args = ap.parse_args()
     pairs = json.load(open(args.pairs, encoding="utf-8"))
     ref = json.load(open(args.ref))
-    by, skipped = groups(pairs, ref)
+    by, skipped = groups(pairs, ref, set(filter(None, args.sets.split(","))),
+                         args.max_docs)
     results = [check_route(args, ROUTES[r], by, ref) for r in args.routes.split(",")]
     out = {"tol": args.tol, "skipped_no_reference": skipped, "routes": results,
            "pass": all(r["pass"] for r in results)}

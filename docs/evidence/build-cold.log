@@ -1,0 +1,448 @@
+intree.sh: gufo 06aea4c2a05a199eb053e10a14ec6ee4b858673f ext $EXT build $BUILD
+intree.sh: cmake=/nix/store/HASH-cmake-4.4.4/bin/cmake (cmake version 4.4.4)
+-- The C compiler identification is GNU 16.2.0
+-- The CXX compiler identification is GNU 16.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /nix/store/HASH-gcc-wrapper-16.2.0/bin/gcc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /nix/store/HASH-gcc-wrapper-16.2.0/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- gufo: compiling C and CXX through /nix/store/HASH-ccache-4.14.1/bin/ccache
+-- Found ICU: /nix/store/HASH-icu4c-78.3-dev/include (found version "78.3") found components: uc i18n
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Found PkgConfig: /nix/store/HASH-pkg-config-wrapper-0.29.2/bin/pkg-config (found version "0.29.2")
+-- Checking for module 'libwebp'
+--   Found libwebp, version 1.6.0
+-- gufo: unshipped discovered extension qwen3_reranker_8b
+-- gufo: extension mode=discovery; included=[deepseek41flash;embedding_gemma2;inkling2;loom;minimax_h3;qwen;qwen38_flash_next;qwen3_asr;qwen3_reranker;qwen3_reranker_8b;qwen3_tts;qwen4_35b_a3b;qwen_image_21]; excluded=[]
+-- The HIP compiler identification is Clang 24.0.0
+-- Detecting HIP compiler ABI info
+-- Detecting HIP compiler ABI info - done
+-- Check for working HIP compiler: /nix/store/HASH-rocm-toolchain/bin/clang - skipped
+-- Detecting HIP compile features
+-- Detecting HIP compile features - done
+-- gufo: HIP target gfx1151
+-- Checking for module 'opus'
+--   Found opus, version 1.6.1
+-- Found OpenMP_C: -fopenmp (found version "5.2")
+-- Found OpenMP_CXX: -fopenmp (found version "5.2")
+-- Found OpenMP: TRUE (found version "5.2")
+-- Checking for module 'libavformat'
+--   Found libavformat, version 63.1.102
+-- Checking for module 'libavcodec'
+--   Found libavcodec, version 63.1.102
+-- Checking for module 'libavutil'
+--   Found libavutil, version 61.1.102
+-- Checking for module 'libswscale'
+--   Found libswscale, version 10.1.102
+-- loom: Loom runtime from pkg-config: /nix/store/HASH-loom-runtime-0.3.0/lib/libloom_text_embed.so
+-- Found Python3: /nix/store/HASH-python3-3.14.8/bin/python3.14 (found version "3.14.8") found components: Interpreter
+-- Found OpenSSL: /nix/store/HASH-openssl-3.5.9/lib/libcrypto.so (found version "3.5.9") found components: Crypto
+-- Configuring done (5.4s)
+-- Generating done (0.4s)
+-- Build files have been written to: $BUILD
+intree.sh: building gufo_qwen3_reranker_8b gufo_qwen3_reranker_8b_hip qwen3_reranker_8b_probe_test qwen3_reranker_8b_config_test qwen3_reranker_8b_prompt_test qwen3_reranker_8b_plan_test qwen3_reranker_8b_cpuref_test qwen3_reranker_8b_engine_test qwen3_reranker_8b_engine06b_test qwen3_reranker_8b_bench with -j24
+[0/2] Re-checking globbed directories...
+[1/160] Building CXX object src/runtime/mem/CMakeFiles/gufo_mem.dir/lendable.cpp.o
+[2/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/env.cpp.o
+[3/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/net.cpp.o
+[4/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/page_pin_linux.cpp.o
+[5/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/module.cpp.o
+[6/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/mapped_file.cpp.o
+[7/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/shutdown_signal.cpp.o
+[8/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/os_info.cpp.o
+[9/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/pages_posix.cpp.o
+[10/160] Building CXX object src/runtime/mem/CMakeFiles/gufo_mem.dir/shared_rows.cpp.o
+[11/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/library.cpp.o
+[12/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/publish.cpp.o
+[13/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/fs_posix.cpp.o
+[14/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/process_posix.cpp.o
+[15/160] Building CXX object src/platform/os/CMakeFiles/gufo_platform.dir/gpu_budget_posix.cpp.o
+[16/160] Building CXX object src/runtime/mem/CMakeFiles/gufo_mem.dir/account.cpp.o
+[17/160] Building CXX object src/runtime/mem/CMakeFiles/gufo_mem.dir/ledger.cpp.o
+[18/160] Building CXX object src/runtime/mem/CMakeFiles/gufo_mem.dir/remap_barrier.cpp.o
+[19/160] Building CXX object src/runtime/mem/CMakeFiles/gufo_mem.dir/state_declaration.cpp.o
+[20/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/address_space.cpp.o
+[21/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/state_page_pool.cpp.o
+[22/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/state_lendable_range.cpp.o
+[23/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/state_region.cpp.o
+[24/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/state_shared_page.cpp.o
+[25/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/remap_barrier_device.cpp.o
+[26/160] Building CXX object CMakeFiles/gufo_hip_host.dir/src/runtime/hip/host_allocations.cpp.o
+[27/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/scratch_arena.cpp.o
+[28/160] Building CXX object CMakeFiles/gufo_mem_hip.dir/src/runtime/hip/session_state.cpp.o
+[29/160] Building CXX object src/platform/npu/CMakeFiles/gufo_npu_xrt.dir/xrt_backend.cpp.o
+[30/160] Building CXX object src/ext/CMakeFiles/gufo_logging.dir/__/runtime/logging/logging.cpp.o
+[31/160] Building CXX object src/families/qwen/npu/CMakeFiles/gufo_qwen_npu.dir/qwen3_decoder.cpp.o
+[32/160] Building CXX object src/ext/CMakeFiles/gufo_logging.dir/__/runtime/logging/trace.cpp.o
+[33/160] Building CXX object src/families/qwen/npu/CMakeFiles/gufo_qwen_npu.dir/qwen3_prefill.cpp.o
+[34/160] Linking CXX static library src/platform/os/libgufo_platform.a
+[35/160] Linking CXX static library src/ext/libgufo_logging.a
+[36/160] Linking CXX static library src/runtime/mem/libgufo_mem.a
+[37/160] Linking CXX static library libgufo_mem_hip.a
+[38/160] Linking CXX static library libgufo_hip_host.a
+[39/160] Building CXX object src/platform/npu/CMakeFiles/gufo_npu.dir/xrt.cpp.o
+[40/160] Building CXX object src/platform/npu/CMakeFiles/gufo_npu.dir/common.cpp.o
+[41/160] Building CXX object src/platform/npu/CMakeFiles/gufo_npu.dir/q8_gemm.cpp.o
+[42/160] Building CXX object src/platform/npu/CMakeFiles/gufo_npu.dir/bfp_gemm.cpp.o
+$GUFO_SRC/src/platform/npu/bfp_gemm.cpp: In member function ‘gufo::npu::BfpGemm::Scratch gufo::npu::BfpGemm::NewScratch(std::size_t)’:
+$GUFO_SRC/src/platform/npu/bfp_gemm.cpp:844:63: warning: missing initializer for member ‘gufo::npu::{anonymous}::Region::staging’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/platform/npu/bfp_gemm.cpp: At global scope:
+$GUFO_SRC/src/platform/npu/bfp_gemm.cpp:124:7: warning: ‘float gufo::npu::{anonymous}::FromBf16(uint16_t)’ defined but not used [-Wunused-function]
+[43/160] Linking CXX shared module src/platform/npu/libgufo_npu_xrt.so
+[44/160] Building CXX object src/platform/npu/CMakeFiles/gufo_npu.dir/host_ops.cpp.o
+[45/160] Building CXX object src/platform/npu/CMakeFiles/gufo_npu.dir/probe.cpp.o
+[46/160] Linking CXX static library src/platform/npu/libgufo_npu.a
+[47/160] Linking CXX static library src/families/qwen/npu/libgufo_qwen_npu.a
+[48/160] Building the Rust components (checked)
+   Compiling gufo-ffi v0.0.0 ($GUFO_SRC/src/platform/ffi)
+   Compiling smallvec v1.16.5
+   Compiling autocfg v1.5.1
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling proc-macro2 v1.0.107
+   Compiling log v0.4.35
+   Compiling bytemuck v1.25.2
+   Compiling lazy_static v1.5.1
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling httparse v1.10.1
+   Compiling shlex v2.0.1
+   Compiling pin-project-lite v0.2.18
+   Compiling bytes v1.10.1
+   Compiling find-msvc-tools v0.1.16
+   Compiling futures-core v0.3.34
+   Compiling fnv v1.0.7
+   Compiling once_cell v1.21.4
+   Compiling itoa v1.0.19
+   Compiling regex-lite v0.1.9
+   Compiling zeroize v1.9.2
+   Compiling typenum v1.20.1
+   Compiling try-lock v0.2.5
+   Compiling futures-task v0.3.34
+   Compiling untrusted v0.9.0
+   Compiling httpdate v1.0.3
+   Compiling rustls v0.23.46
+   Compiling tower-service v0.3.3
+   Compiling base64 v0.22.1
+   Compiling percent-encoding v2.3.2
+   Compiling simd-adler32 v0.3.10
+   Compiling gufo-json v0.0.0 ($GUFO_SRC/src/formats/json)
+   Compiling subtle v2.6.1
+   Compiling ipnet v2.12.3
+   Compiling adler2 v2.0.1
+   Compiling want v0.3.2
+   Compiling cpufeatures v0.3.1
+   Compiling anstyle v1.0.14
+   Compiling cc v1.12.0
+   Compiling futures-util v0.3.34
+   Compiling futures-channel v0.3.34
+   Compiling crc32fast v1.5.3
+   Compiling clap_lex v1.1.2
+   Compiling rustls-pki-types v1.16.0
+   Compiling tracing-core v0.1.36
+   Compiling openssl-probe v0.2.2
+   Compiling gufo-sha1 v0.0.0 ($GUFO_SRC/src/platform/sha1)
+   Compiling miniz_oxide v0.9.1
+   Compiling gufo-base64 v0.0.0 ($GUFO_SRC/src/formats/base64)
+   Compiling extended v0.1.0
+   Compiling fdeflate v0.3.7
+   Compiling miniz_oxide v0.8.9
+   Compiling clap_builder v4.5.61
+   Compiling num-traits v0.2.19
+   Compiling zune-core v0.5.3
+   Compiling gufo-websocket v0.0.0 ($GUFO_SRC/src/protocol/websocket)
+   Compiling gufo-wav-decode v0.0.0 ($GUFO_SRC/src/formats/wav_decode)
+   Compiling gufo-resample v0.0.0 ($GUFO_SRC/src/formats/resample)
+   Compiling gufo-metrics v0.0.0 ($GUFO_SRC/src/serving/metrics)
+   Compiling gufo-gguf v0.0.0 ($GUFO_SRC/src/formats/gguf)
+   Compiling gufo-logit-sampler v0.0.0 ($GUFO_SRC/src/runtime/sampling/logit_sampler)
+   Compiling gufo-chat-response v0.0.0 ($GUFO_SRC/src/protocol/chat_response)
+   Compiling gufo-tokenizer-json v0.0.0 ($GUFO_SRC/src/formats/tokenizer_json)
+   Compiling gufo-speech-request v0.0.0 ($GUFO_SRC/src/protocol/speech_request)
+   Compiling gufo-realtime-voice v0.0.0 ($GUFO_SRC/src/protocol/realtime_voice)
+   Compiling gufo-generation-parse v0.0.0 ($GUFO_SRC/src/serving/text/generation_parse)
+   Compiling rustls-native-certs v0.8.5
+   Compiling tracing v0.1.44
+   Compiling http v1.3.1
+   Compiling zune-jpeg v0.5.15
+   Compiling flate2 v1.1.10
+   Compiling gufo-http v0.0.0 ($GUFO_SRC/src/protocol/http)
+   Compiling gufo-chat-request v0.0.0 ($GUFO_SRC/src/protocol/chat_request)
+   Compiling hybrid-array v0.4.15
+   Compiling gufo-embedding-request v0.0.0 ($GUFO_SRC/src/protocol/embedding_request)
+   Compiling syn v2.0.119
+   Compiling png v0.18.1
+   Compiling gufo-video-request v0.0.0 ($GUFO_SRC/src/protocol/video_request)
+   Compiling gufo-image-request v0.0.0 ($GUFO_SRC/src/protocol/image_request)
+   Compiling gufo-speech-stream v0.0.0 ($GUFO_SRC/src/protocol/speech_stream)
+   Compiling gufo-safetensors v0.0.0 ($GUFO_SRC/src/formats/safetensors)
+   Compiling gufo-cache-manifest v0.0.0 ($GUFO_SRC/src/runtime/cache/cache_manifest)
+   Compiling gufo-json-schema v0.0.0 ($GUFO_SRC/src/runtime/constraint/json_schema)
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling num-complex v0.4.6
+   Compiling http-body v1.1.0
+   Compiling http-body-util v0.1.3
+   Compiling gufo-jpeg-decode v0.0.0 ($GUFO_SRC/src/formats/jpeg_decode)
+   Compiling mio v1.2.5
+   Compiling socket2 v0.5.10
+   Compiling ring v0.17.14
+   Compiling symphonia-core v0.6.1
+   Compiling getrandom v0.2.17
+   Compiling gufo-png v0.0.0 ($GUFO_SRC/src/formats/png)
+   Compiling digest v0.11.3
+   Compiling sha2 v0.11.1
+   Compiling gufo-crypto v0.0.0 ($GUFO_SRC/src/platform/crypto)
+   Compiling clap v4.5.61
+   Compiling gufo-video-jobs v0.0.0 ($GUFO_SRC/src/serving/vision/video_jobs)
+   Compiling tokio-macros v2.5.0
+   Compiling symphonia-metadata v0.6.1
+   Compiling symphonia-codec-pcm v0.6.1
+   Compiling symphonia-bundle-mp3 v0.6.1
+   Compiling symphonia-codec-adpcm v0.6.1
+   Compiling tokio v1.45.1
+   Compiling symphonia-common v0.6.1
+   Compiling symphonia-format-riff v0.6.1
+   Compiling symphonia-bundle-flac v0.6.1
+   Compiling symphonia-codec-vorbis v0.6.1
+   Compiling symphonia-format-mkv v0.6.1
+   Compiling symphonia-format-ogg v0.6.1
+   Compiling symphonia v0.6.1
+   Compiling gufo-audio-decode v0.0.0 ($GUFO_SRC/src/formats/audio_decode)
+   Compiling hyper v1.6.0
+   Compiling hyper-util v0.1.14
+   Compiling gufo-http-server v0.0.0 ($GUFO_SRC/src/protocol/http_server)
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
+   Compiling gufo-http-client v0.0.0 ($GUFO_SRC/src/protocol/http_client)
+   Compiling gufo-extension-manager v0.0.0 ($GUFO_SRC/src/ext/extension_manager)
+   Compiling gufo-eval v0.0.0 ($GUFO_SRC/src/tooling/eval)
+   Compiling gufo-cli v0.0.0 ($GUFO_SRC/src/cli/dispatch)
+   Compiling gufo-rust v0.0.0 ($GUFO_SRC/src/platform/ffi/rust_bundle)
+    Finished `checked` profile [optimized + debuginfo] target(s) in 14.97s
+[49/160] Building CXX object CMakeFiles/gufo_json.dir/src/formats/json/cpp/json.cpp.o
+[50/160] Building CXX object CMakeFiles/gufo_core.dir/src/formats/base64/cpp/base64.cpp.o
+[51/160] Building CXX object CMakeFiles/gufo_core.dir/src/serving/metrics/cpp/metrics.cpp.o
+[52/160] Building CXX object CMakeFiles/gufo_core.dir/src/formats/image/image.cpp.o
+[53/160] Building CXX object CMakeFiles/gufo_safetensors.dir/src/formats/safetensors/cpp/safetensors.cpp.o
+[54/160] Building CXX object CMakeFiles/gufo_core.dir/src/formats/png/cpp/png.cpp.o
+[55/160] Building CXX object CMakeFiles/gufo_core.dir/src/platform/crypto/sha256.cpp.o
+[56/160] Building CXX object CMakeFiles/gufo_core.dir/src/formats/gguf/cpp/gguf_identity.cpp.o
+[57/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/constraint/json_tool_syntax.cpp.o
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp: In static member function ‘static const gufo::sampling::JsonConstraint::ToolSyntax& gufo::sampling::JsonConstraint::Syntax(ToolFormat)’:
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp:21:11: warning: missing initializer for member ‘gufo::sampling::JsonConstraint::TaggedArguments::parameter_separator’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp:23:3: warning: missing initializer for member ‘gufo::sampling::JsonConstraint::ToolSyntax::repeat_prefix’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp:23:3: warning: missing initializer for member ‘gufo::sampling::JsonConstraint::ToolSyntax::repeat_suffix’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp:23:3: warning: missing initializer for member ‘gufo::sampling::JsonConstraint::ToolSyntax::call_separator’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp:23:3: warning: missing initializer for member ‘gufo::sampling::JsonConstraint::ToolSyntax::block_close’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp:23:3: warning: missing initializer for member ‘gufo::sampling::JsonConstraint::ToolSyntax::name_delimiters’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/constraint/json_tool_syntax.cpp:23:3: warning: missing initializer for member ‘gufo::sampling::JsonConstraint::ToolSyntax::values’ [-Wmissing-field-initializers]
+[58/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/constraint/json_schema_regex.cpp.o
+[59/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/quant/ggml_gemm.cpp.o
+[60/160] Building CXX object CMakeFiles/gufo_core.dir/src/formats/audio_decode/cpp/audio.cpp.o
+[61/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/hip/hipblaslt_plan_database.cpp.o
+[62/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/quant/ggml_dequant.cpp.o
+[63/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/constraint/json_schema_lexeme.cpp.o
+[64/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/lora/adapter.cpp.o
+[65/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/sampling/sampling.cpp.o
+[66/160] Building CXX object src/families/qwen/config/CMakeFiles/gufo_qwen_config.dir/qwen_config.cpp.o
+[67/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/hip/weight_upload.cpp.o
+[68/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/speculative/speculative_verifier.cpp.o
+$GUFO_SRC/src/runtime/speculative/speculative_verifier.cpp: In member function ‘void gufo::speculative::SpeculativeVerifier::PrepareTargetOnlyStep(PreparedStep&, const StepRequest&, bool)’:
+$GUFO_SRC/src/runtime/speculative/speculative_verifier.cpp:348:3: warning: missing initializer for member ‘gufo::speculative::SpeculativeVerifier::StepResult::logprobs’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/speculative/speculative_verifier.cpp: In member function ‘std::optional<gufo::speculative::SpeculativeVerifier::StepResult> gufo::speculative::SpeculativeVerifier::ProcessVerificationChunk(PreparedStep&, gufo::speculative::VerificationChunkResult, gufo::sampling::SamplerState&)’:
+$GUFO_SRC/src/runtime/speculative/speculative_verifier.cpp:525:59: warning: missing initializer for member ‘gufo::speculative::SpeculativeVerifier::StepResult::logprobs’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/speculative/speculative_verifier.cpp: In member function ‘gufo::speculative::SpeculativeVerifier::StepResult gufo::speculative::SpeculativeVerifier::VerifySequentialStep(std::span<const unsigned int>, uint32_t, gufo::sampling::TokenId, gufo::sampling::TokenId, uint32_t, std::optional<unsigned int>)’:
+$GUFO_SRC/src/runtime/speculative/speculative_verifier.cpp:844:41: warning: missing initializer for member ‘gufo::speculative::SpeculativeVerifier::StepResult::logprobs’ [-Wmissing-field-initializers]
+$GUFO_SRC/src/runtime/speculative/speculative_verifier.cpp:873:41: warning: missing initializer for member ‘gufo::speculative::SpeculativeVerifier::StepResult::logprobs’ [-Wmissing-field-initializers]
+[69/160] Building CXX object src/families/qwen/text/CMakeFiles/gufo_qwen_text.dir/chat_template.cpp.o
+[70/160] Building CXX object src/families/qwen/text/CMakeFiles/gufo_qwen_text.dir/tokenizer.cpp.o
+[71/160] Building CXX object CMakeFiles/gufo_core.dir/src/formats/gguf/cpp/gguf_reader.cpp.o
+[72/160] Building CXX object CMakeFiles/gufo_core.dir/src/runtime/constraint/json_constraint.cpp.o
+[73/160] Linking CXX static library libgufo_json.a
+[74/160] Linking CXX static library libgufo_safetensors.a
+[75/160] Linking CXX static library libgufo_core.a
+[76/160] Linking CXX static library src/families/qwen/config/libgufo_qwen_config.a
+[77/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/norm.hip.o
+[78/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_ssm.hip.o
+[79/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_norm.hip.o
+[80/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_residual.hip.o
+[81/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/gemv.hip.o
+[82/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_swiglu.hip.o
+[83/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/hipblas_gemm.hip.o
+[84/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/attention_tile.hip.o
+[85/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/attention_decode_verify_wave64.hip.o
+[86/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/attention_decode_graph.hip.o
+[87/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/attention_batched.hip.o
+[88/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/gemv_quant.hip.o
+[89/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/embed.hip.o
+[90/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_embed.hip.o
+[91/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/attention_decode.hip.o
+[92/160] Linking CXX static library src/families/qwen/text/libgufo_qwen_text.a
+[93/160] Building CXX object src/families/qwen/vision/CMakeFiles/gufo_qwen_vision.dir/image_cache.cpp.o
+[94/160] Building CXX object src/families/qwen/vision/CMakeFiles/gufo_qwen_vision.dir/prompt.cpp.o
+[95/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_rope.hip.o
+[96/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/dflash_kernels.hip.o
+[97/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/fused.hip.o
+[98/160] Building CXX object src/ext/CMakeFiles/gufo_ext_runtime.dir/options.cpp.o
+[99/160] Building CXX object src/ext/CMakeFiles/gufo_ext_runtime.dir/host_budget.cpp.o
+[100/160] Building CXX object src/ext/CMakeFiles/gufo_ext_runtime.dir/device_probe.cpp.o
+[101/160] Building CXX object src/ext/CMakeFiles/gufo_ext_runtime.dir/text.cpp.o
+[102/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/residual.hip.o
+[103/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_unpack.hip.o
+[104/160] Building CXX object CMakeFiles/gufo_expert_stream_hip.dir/src/runtime/hip/expert_stream/store.cpp.o
+[105/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_gemm.hip.o
+[106/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_quant_wave64.hip.o
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hpp:393:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+1 warning generated when compiling for gfx1151.
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hpp:393:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+1 warning generated when compiling for host.
+[107/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/rope.hip.o
+[108/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/ssm.hip.o
+[109/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/qkv.hip.o
+[110/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/unpack.hip.o
+[111/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/hipblaslt_gemm.hip.o
+[112/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_probe_test.dir$EXT/tests/probe_test.cpp.o
+[113/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_config_test.dir$EXT/tests/config_test.cpp.o
+[114/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/ssm_recurrence.hip.o
+[115/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$EXT/src/config.cpp.o
+[116/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$EXT/src/prompt.cpp.o
+[117/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/ssm_row_split.hip.o
+[118/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/swiglu.hip.o
+[119/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$EXT/src/extension.cpp.o
+[120/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$EXT/src/probe.cpp.o
+[121/160] Building CXX object src/ext/CMakeFiles/gufo_ext_runtime.dir/runtime.cpp.o
+[122/160] Linking CXX static library src/ext/libgufo_ext_runtime.a
+[123/160] Linking CXX static library libgufo_expert_stream_hip.a
+[124/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$EXT/src/runner.cpp.o
+[125/160] Building HIP object src/families/qwen/vision/CMakeFiles/gufo_qwen_vision.dir/device_input.hip.o
+[126/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$EXT/src/provider.cpp.o
+[127/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_cpuref_test.dir$EXT/tests/cpuref_test.cpp.o
+[128/160] Building HIP object src/families/qwen/vision/CMakeFiles/gufo_qwen_vision.dir/encoder.hip.o
+$GUFO_SRC/src/families/qwen/vision/encoder.hip:540:67: warning: missing field 'plan_database_path' initializer [-Wmissing-designated-field-initializers]
+1 warning generated when compiling for gfx1151.
+$GUFO_SRC/src/families/qwen/vision/encoder.hip:540:67: warning: missing field 'plan_database_path' initializer [-Wmissing-designated-field-initializers]
+1 warning generated when compiling for host.
+[129/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_prompt_test.dir$EXT/tests/prompt_test.cpp.o
+[130/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/ssm_decode_recurrence.hip.o
+$GUFO_SRC/src/families/qwen/kernels/deltanet_decode.hpp:250:7: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+$GUFO_SRC/src/families/qwen/kernels/deltanet_decode.hpp:250:7: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+$GUFO_SRC/src/families/qwen/kernels/deltanet_decode.hpp:250:7: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+$GUFO_SRC/src/families/qwen/kernels/deltanet_decode.hpp:250:7: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+$GUFO_SRC/src/families/qwen/kernels/deltanet_decode.hpp:250:7: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+$GUFO_SRC/src/families/qwen/kernels/deltanet_decode.hpp:250:7: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+6 warnings generated when compiling for gfx1151.
+ld.lld: warning: sdk/gufo-src/src/families/qwen/kernels/deltanet_decode.hpp:250:7: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+ld.lld: warning: sdk/gufo-src/src/families/qwen/kernels/deltanet_decode.hpp:250:7: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+ld.lld: warning: sdk/gufo-src/src/families/qwen/kernels/deltanet_decode.hpp:250:7: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+ld.lld: warning: sdk/gufo-src/src/families/qwen/kernels/deltanet_decode.hpp:250:7: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+ld.lld: warning: sdk/gufo-src/src/families/qwen/kernels/deltanet_decode.hpp:250:7: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+ld.lld: warning: sdk/gufo-src/src/families/qwen/kernels/deltanet_decode.hpp:250:7: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+[131/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/attention_wmma.hip.o
+[132/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b.dir$EXT/src/weights_index.cpp.o
+[133/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_cpuref_test.dir$EXT/tests/support/cpu_forward.cpp.o
+$EXT/tests/support/cpu_forward.cpp: In function ‘float gufo::models::qwen3_reranker_8b::cpuref::{anonymous}::Sum8(V8)’:
+$EXT/tests/support/cpu_forward.cpp:46:45: note: the ABI for passing parameters with 32-byte alignment has changed in GCC 4.6
+[134/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_bench.dir$EXT/tests/bench/bench.cpp.o
+[135/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$EXT/src/engine.cpp.o
+[136/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_plan_test.dir$EXT/tests/plan_test.cpp.o
+[137/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_engine06b_test.dir$EXT/tests/engine06b_test.cpp.o
+[138/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_engine06b_test.dir$EXT/src/engine.cpp.o
+[139/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/sample.hip.o
+[140/160] Building CXX object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_engine_test.dir$EXT/tests/engine_test.cpp.o
+[141/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/small_batch_quant16_wave64.hip.o
+[142/160] Building HIP object extensions/build/qwen3_reranker_8b/build/CMakeFiles/gufo_qwen3_reranker_8b_hip.dir$EXT/src/hip/kernels.hip.o
+$EXT/src/hip/rr_attn.hpp:186:21: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:199:15: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:295:23: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:117:74: warning: unused parameter 'ntiles' [-Wunused-parameter]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_gemm.hpp:177:5: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+9 warnings generated when compiling for gfx1151.
+ld.lld: warning: qwen3-reranker-8b-gufo-extension/src/hip/rr_gemm.hpp:177:5: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+$EXT/src/hip/rr_attn.hpp:186:21: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:199:15: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:295:23: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:117:74: warning: unused parameter 'ntiles' [-Wunused-parameter]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+8 warnings generated when compiling for host.
+[143/160] Building HIP object extensions/build/qwen3_reranker_8b/build/CMakeFiles/qwen3_reranker_8b_engine06b_test.dir$EXT/src/hip/kernels.hip.o
+$EXT/src/hip/rr_attn.hpp:186:21: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:199:15: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:295:23: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:117:74: warning: unused parameter 'ntiles' [-Wunused-parameter]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_gemm.hpp:177:5: warning: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+9 warnings generated when compiling for gfx1151.
+ld.lld: warning: qwen3-reranker-8b-gufo-extension/src/hip/rr_gemm.hpp:177:5: loop not unrolled: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering
+$EXT/src/hip/rr_attn.hpp:186:21: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:199:15: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:295:23: warning: compound literals are a C99-specific feature [-Wc99-extensions]
+$EXT/src/hip/rr_attn.hpp:117:74: warning: unused parameter 'ntiles' [-Wunused-parameter]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+$EXT/src/hip/rr_attn.hpp:228:35: warning: comparison of integers of different signs: 'uint32_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+8 warnings generated when compiling for host.
+[144/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/verify_gemm_27b.hip.o
+Job completed: /nix/store/HASH-rocm-toolchain/bin/clang-linker-wrapper
+[145/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_fp16.hip.o
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hpp:393:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+1 warning generated when compiling for gfx1151.
+Job completed: /nix/store/HASH-rocm-toolchain/bin/clang-linker-wrapper
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hpp:393:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+1 warning generated when compiling for host.
+Job completed: src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_fp16.hip.o
+[146/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_quant_gemm.hip.o
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hpp:393:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hip:565:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+2 warnings generated when compiling for gfx1151.
+Job completed: /nix/store/HASH-rocm-toolchain/bin/clang-linker-wrapper
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hpp:393:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hip:388:66: warning: unused parameter 'a' [-Wunused-parameter]
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hip:388:79: warning: unused parameter 'b' [-Wunused-parameter]
+$GUFO_SRC/src/families/qwen/kernels/prefill_quant_gemm.hip:565:16: warning: argument to '#pragma unroll' should not be in parentheses in CUDA C/C++ [-Wcuda-compat]
+4 warnings generated when compiling for host.
+Job completed: src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/prefill_quant_gemm.hip.o
+[147/160] Building HIP object src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/small_batch_wave64.hip.o
+Job completed: /tmp/nix-shell.NRiWAk/small_batch_wave64-gfx1151-b05cc1.o
+Job completed: /nix/store/HASH-rocm-toolchain/bin/clang-linker-wrapper
+Job completed: src/families/qwen/kernels/CMakeFiles/gufo_qwen_kernels.dir/small_batch_wave64.hip.o
+[148/160] Linking HIP static library src/families/qwen/kernels/libgufo_qwen_kernels.a
+[149/160] Linking HIP static library src/families/qwen/vision/libgufo_qwen_vision.a
+[150/160] Linking HIP static library extensions/build/qwen3_reranker_8b/build/libgufo_qwen3_reranker_8b.a
+[151/160] Linking HIP static library extensions/build/qwen3_reranker_8b/build/libgufo_qwen3_reranker_8b_hip.a
+[152/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_config_test
+[153/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_probe_test
+[154/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_cpuref_test
+[155/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_plan_test
+[156/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_prompt_test
+[157/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_engine_test
+[158/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_bench
+[159/160] Linking HIP executable extensions/build/qwen3_reranker_8b/build/qwen3_reranker_8b_engine06b_test
+intree.sh: build status=0 in 62 s
+  Hits:            6017 / 8500 (70.79%)
+  Misses:          2483 / 8500 (29.21%)
+  Cache size (GB):  1.2 /  6.0 (19.27%)
+  Hits:            6017 / 8500 (70.79%)
+  Misses:          2483 / 8500 (29.21%)
+intree.sh: cgroup SCOPE memory.peak=5497212928 bytes
+warning lines in this log (Gufo SDK headers and the imported donor attention header rr_attn.hpp; none from the engine changes): 73

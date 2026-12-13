@@ -1,0 +1,22 @@
+Test project $BUILD
+    Start 219: qwen3_reranker_8b.probe
+1/4 Test #219: qwen3_reranker_8b.probe ..........   Passed    0.28 sec
+    Start 220: qwen3_reranker_8b.config
+2/4 Test #220: qwen3_reranker_8b.config .........   Passed    0.06 sec
+    Start 221: qwen3_reranker_8b.prompt
+3/4 Test #221: qwen3_reranker_8b.prompt .........   Passed    0.43 sec
+    Start 222: qwen3_reranker_8b.plan
+4/4 Test #222: qwen3_reranker_8b.plan ...........   Passed    0.46 sec
+
+100% tests passed out of 4
+
+Label Time Summary:
+cpu                  =   1.23 sec*proc (4 tests)
+qwen3_reranker_8b    =   1.23 sec*proc (4 tests)
+
+Total Test time (real) =   1.24 sec
+
+--- prompt_test run directly with the model (G3 line):
+render: 3 cases checked
+G3: 81 r8b pairs, 39892 tokens
+RESULT prompt_test PASS sets=3 pairs=447 truncated=6 nfd705=1 prefix_ok=447
