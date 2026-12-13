@@ -1,0 +1,10 @@
+{
+ "step": "rr8b-gpu-all",
+ "rc": 0,
+ "started": "2026-12-13T02:53:32Z",
+ "ended": "2026-12-13T03:38:39Z",
+ "peak_gtt": 16927141888,
+ "min_avail_kib": 84096944,
+ "contention": false,
+ "note": "payload finished"
+}

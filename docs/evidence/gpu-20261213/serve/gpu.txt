@@ -1,0 +1,8 @@
+2026-12-13T03:36:40.734Z idle gtt_used=17235968 vram_used=154963968 busy_pct=75 memavail_kib=105426516
+2026-12-13T03:36:41.745Z idle gtt_used=17235968 vram_used=154963968 busy_pct=27 memavail_kib=105412196
+2026-12-13T03:36:42.774Z idle gtt_used=17235968 vram_used=154963968 busy_pct=10 memavail_kib=105396968
+2026-12-13T03:36:43.846Z idle gtt_used=17235968 vram_used=154963968 busy_pct=3 memavail_kib=105381324
+2026-12-13T03:36:44.914Z idle gtt_used=17235968 vram_used=154963968 busy_pct=1 memavail_kib=105362144
+2026-12-13T03:37:44.154Z after-load gtt_used=15774437376 vram_used=157704192 busy_pct=2 memavail_kib=89630872
+2026-12-13T03:37:48.489Z after-parity gtt_used=16041619456 vram_used=157188096 busy_pct=96 memavail_kib=89293672
+2026-12-13T03:37:51.740Z after-exit gtt_used=17235968 vram_used=154963968 busy_pct=4 memavail_kib=104854996

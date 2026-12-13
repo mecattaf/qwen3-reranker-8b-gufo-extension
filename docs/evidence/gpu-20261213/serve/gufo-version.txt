@@ -1,0 +1,33 @@
+gufo version 0.41.0 (06aea4c)
+Extension API: 0.3.76
+Extension selection: lock
+Built extensions:
+  deepseek41flash 0.7.0 (src/models/deepseek41flash)
+  embedding_gemma2 0.1.0 (src/models/embedding_gemma2)
+  inkling2 0.1.0 (src/models/inkling2)
+  loom 0.3.6 (src/models/loom)
+  minimax_h3 0.1.0 (src/models/minimax_h3)
+  qwen 0.1.0 (src/models/qwen)
+  qwen38_flash_next 0.1.0 (src/models/qwen38_flash_next)
+  qwen3_asr 0.1.0 (src/models/qwen3_asr)
+  qwen3_reranker 0.1.0 (src/models/qwen3_reranker)
+  qwen3_tts 0.1.0 (src/models/qwen3_tts)
+  qwen4_35b_a3b 0.1.0 (src/models/qwen4_35b_a3b)
+  qwen_image_21 0.1.0 (src/models/qwen_image_21)
+  qwen3_reranker_8b 0.1.0 (module:$STORE/qwen3_reranker_8b/modules/<module>.so)
+  provider deepseek41: available
+  provider embeddinggemma-2: available
+  provider inkling2: available
+  provider loom-text: available
+  provider minimax-h3: available
+  provider qwen27-q4: available
+  provider flash-next-q4: available
+  provider qwen3-asr: available
+  provider qwen3-reranker: available
+  provider qwen3-tts: available
+  provider qwen4-35b-a3b-q4: available
+  provider qwen-image-21: available
+  provider qwen3-reranker-8b: available
+  shared key gguf:qwen4exp (text_generation): the first probe to accept a file serves it, asked in this order
+    1. flash-next-q4 (qwen38_flash_next), skipped for files with unsized tensors
+    2. qwen4-35b-a3b-q4 (qwen4_35b_a3b), skipped for files with unsized tensors

@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "name": "qwen3_reranker_8b",
+  "version": "0.1.0",
+  "api_version": ">= 0.3.76",
+  "entry": "qwen3_reranker_8b_register",
+  "registration_target": "gufo_qwen3_reranker_8b",
+  "depends": [],
+  "platforms": [
+    "linux"
+  ],
+  "providers": [
+    {
+      "id": "qwen3-reranker-8b",
+      "capability": "rerank",
+      "keys": [
+        "safetensors:qwen3_reranker_8b"
+      ],
+      "model_ids": [
+        "qwen3-reranker-8b"
+      ],
+      "target": "gufo_qwen3_reranker_8b_hip",
+      "entry": "qwen3_reranker_8b_provider_register"
+    }
+  ],
+  "options": [],
+  "models": [
+    {
+      "id": "qwen3-reranker-8b",
+      "provider": "qwen3-reranker-8b",
+      "license": "apache-2.0",
+      "description": "Qwen3-Reranker-8B, official BF16 safetensors",
+      "components": [
+        {
+          "role": "weights",
+          "option": "--model",
+          "install": "required",
+          "entry": ".",
+          "source": {
+            "hf": "Qwen/Qwen3-Reranker-8B",
+            "revision": "77d193c791ed757ca307ee72715aa132723da912"
+          },
+          "include": [
+            "config.json",
+            "model.safetensors.index.json",
+            "model-00001-of-00005.safetensors",
+            "model-00002-of-00005.safetensors",
+            "model-00003-of-00005.safetensors",
+            "model-00004-of-00005.safetensors",
+            "model-00005-of-00005.safetensors",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "vocab.json",
+            "merges.txt",
+            "chat_template.jinja",
+            "generation_config.json",
+            "1_LogitScore/config.json"
+          ]
+        }
+      ]
+    }
+  ],
+  "targets": {
+    "gufo_qwen3_reranker_8b": {
+      "requires": []
+    },
+    "gufo_qwen3_reranker_8b_hip": {
+      "requires": [
+        "hip"
+      ]
+    },
+    "qwen3_reranker_8b_probe_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_config_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_prompt_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_plan_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_cpuref_test": {
+      "requires": [
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_engine_test": {
+      "requires": [
+        "hip",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_engine06b_test": {
+      "requires": [
+        "hip",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "qwen3_reranker_8b_bench": {
+      "requires": [
+        "hip",
+        "testing"
+      ],
+      "role": "test"
+    }
+  },
+  "production_paths": {
+    "include": [
+      "**/*.cpp",
+      "**/*.h",
+      "**/*.hpp",
+      "**/*.hip",
+      "extension.*",
+      "models.lock.json"
+    ],
+    "exclude": [
+      "tests/",
+      "functional/",
+      "tools/",
+      "fixtures/",
+      "docs/",
+      "reference/"
+    ]
+  },
+  "docs": {
+    "title": "Qwen3-Reranker 8B",
+    "inputs": "BF16 safetensors; query and text documents to relevance scores",
+    "guide": "docs/qwen3-reranker-8b.md"
+  },
+  "tests": [
+    {
+      "target": "qwen3_reranker_8b_probe_test",
+      "ctest": "qwen3_reranker_8b\\.probe",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_prompt_test",
+      "ctest": "qwen3_reranker_8b\\.prompt",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_config_test",
+      "ctest": "qwen3_reranker_8b\\.config",
+      "check_pr": true
+    },
+    {
+      "target": "qwen3_reranker_8b_plan_test",
+      "ctest": "qwen3_reranker_8b\\.plan",
+      "check_pr": true
+    }
+  ],
+  "test_labels": [
+    "qwen3_reranker_8b"
+  ],
+  "licenses": [
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ]
+}

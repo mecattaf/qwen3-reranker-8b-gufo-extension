@@ -1,0 +1,11 @@
+2026-12-13 04:36:46 [INFO] [gpu] event=queue_budget kind=rerank observed=0 budget=8 expected_max=5 cap=runtime
+2026-12-13 04:36:46 [INFO] [loader] event=load_started kind=rerank artifact=$MODEL_DIR rss_mib=136 host_available_mib=102892
+2026-12-13 04:37:44 [INFO] [loader] event=load_completed kind=rerank elapsed_ms=57584 monotonic_us=14611915552 model=qwen3-reranker-8b rss_mib=287 host_available_mib=87530 gpu_device_used_mib=21554 gpu_device_total_mib=131072
+2026-12-13 04:37:44 [INFO] [server] event=listening monotonic_us=14611916345 address=http://127.0.0.1:18094 max_connections=16 max_body_bytes=8388608
+2026-12-13 04:37:44 [INFO] [http] request=r2 event=received method=GET path=/v1/models body_bytes=0
+2026-12-13 04:37:44 [INFO] [http] request=r2 event=completed method=GET path=/v1/models status=200 duration_ms=0.1 outcome=completed rss_mib=289 host_available_mib=87530
+2026-12-13 04:37:44 [INFO] [http] request=r3 event=received method=POST path=/v1/rerank body_bytes=13699
+2026-12-13 04:37:46 [INFO] [http] request=r3 event=completed method=POST path=/v1/rerank status=200 duration_ms=2193.3 outcome=completed model=qwen3-reranker-8b documents=8 results=8 prompt_tokens=3941 shape=jina rss_mib=295 host_available_mib=87237
+2026-12-13 04:37:46 [INFO] [http] request=r4 event=received method=POST path=/v2/rerank body_bytes=13699
+2026-12-13 04:37:48 [INFO] [http] request=r4 event=completed method=POST path=/v2/rerank status=200 duration_ms=1994.8 outcome=completed model=qwen3-reranker-8b documents=8 results=8 prompt_tokens=3941 shape=jina rss_mib=295 host_available_mib=87202
+2026-12-13 04:37:48 [INFO] [server] event=shutdown_requested signal=15

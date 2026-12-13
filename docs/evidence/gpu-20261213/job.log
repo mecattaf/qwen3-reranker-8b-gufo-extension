@@ -1,0 +1,2 @@
+job rr8b-gpu-all start 2026-12-13T02:53:32Z lane=gpu payload=$KIT/payloads/rr8b-gpu-all.sh max=3600 need=24GiB wait=3600s
+admitted: slot=gpu need=24GiB running cpu jobs=48GiB device share=0GiB at 03:30:34Z

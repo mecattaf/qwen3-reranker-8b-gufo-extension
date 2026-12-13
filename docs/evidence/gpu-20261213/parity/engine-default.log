@@ -1,0 +1,36 @@
+set r8b: 81 pairs listed, 81 with ids and a reference, 39892 tokens
+loaded in 185.2 s; weight bytes 15313946880 (shape table 15313946880: equal)
+scored 81 pairs (39892 tokens) in 22.91 s, 1742 tok/s (default options); device bytes 16547304856
+[G1 r8b] 81 pairs: |dmargin| mean 0.0109 p99 0.0402 max 0.0402 (q03-d3, 717 tok), long(>=1000 tok, 1 pairs) max 0.0083, |dP(yes)| max 0.0078
+PASS G1  every pair |dmargin| <= 0.15
+PASS G1  mean |dmargin| <= 0.030
+PASS G1  p99 |dmargin| <= 0.10
+PASS G1  pairs of >= 1,000 tokens within 0.10
+[G1 r8b] 6 queries: gap-rule violations 0, top-1 mismatches 0, top-5/10 set mismatches 0, Kendall tau (40-doc queries) mean 1.0000 min 1.0000
+PASS G1  pairs more than 0.15 apart in fp32 keep their order
+PASS G1  top-1 matches (fp32 ties within 0.15 exempt)
+PASS G1  top-5 and top-10 sets match (docs within 0.15 of the cutoff exempt)
+PASS G1  Kendall tau >= 0.98 on every 40-doc query
+[G1r r8b] 81 pairs: |dmargin| mean 0.0109 p99 0.0402 max 0.0402 (q03-d3, 717 tok), long(>=1000 tok, 1 pairs) max 0.0083, |dP(yes)| max 0.0078
+PASS G1r  every pair |dmargin| <= 0.30
+PASS G1r  mean |dmargin| <= 0.060
+PASS G1r  every pair |dP(yes)| <= 0.03
+[G1r r8b] 6 queries: gap-rule violations 0, top-1 mismatches 0, top-5/10 set mismatches 0, Kendall tau (40-doc queries) mean 1.0000 min 1.0000
+PASS G1r  pairs more than 0.30 apart in fp32 keep their order
+PASS G1r  top-1 matches (fp32 ties within 0.30 exempt)
+PASS G1r  top-5 and top-10 sets match (docs within 0.30 of the cutoff exempt)
+PASS G1r  Kendall tau >= 0.97 on every 40-doc query
+PASS G2  packed == alone (16 pairs)
+PASS G2  reversed document order
+PASS G2  shuffled document order, seed 1
+PASS G2  shuffled document order, seed 2
+PASS G2  request split in two at 1, 5, 8, 15 (cross-request composition)
+PASS G2  microbatch budget 1300 tokens
+PASS G2  microbatch budget 4000 tokens
+PASS G2  key-slot budget 2048 (full prefill and shared prefix)
+PASS G2  last-layer trim == untrimmed
+PASS G2  shared prefix == none (5 query sets, shared prefix >= 73 tokens)
+PASS G2  cancelled request reports kCancelled
+PASS G2  request after a cancelled one is unchanged
+RESULT engine_test PASS G1=PASS G1r=PASS G2=PASS mode=default pairs=81
+engine_test default rc=0
