@@ -1,8 +1,11 @@
 {
   "schema": 1,
   "name": "qwen3_reranker_8b",
-  "version": "0.2.0",
-  "api_version": ">= 0.3.76",
+  "version": "0.2.1",
+  "api_version": ">= 0.3.111, < 0.3.112",
+  "packages": [
+    { "nix": "rocmPackages.clr" }
+  ],
   "entry": "qwen3_reranker_8b_register",
   "registration_target": "gufo_qwen3_reranker_8b",
   "depends": [],
