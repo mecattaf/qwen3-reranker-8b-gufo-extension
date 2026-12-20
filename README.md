@@ -41,8 +41,9 @@ Every figure is labelled in `docs/STATUS.md`, with its evidence in
 gufo extension install https://github.com/mecattaf/qwen3-reranker-8b-gufo-extension
 ```
 
-Version 0.2.1 targets Gufo API 0.3.111 (`1669d55c`). Use v0.2.0 for Gufo v0.41.0
-on the same hardware. Both versions run
+Version 0.2.2 declares Gufo API 0.3.111 or later; later 0.3 Gufo revisions
+accept it. It was last built against 0.3.111 (`1669d55c`). Use v0.2.0 for Gufo
+v0.41.0 on the same hardware. Both versions run
 on Linux with a gfx1151 GPU. The extension is built on your machine by the
 SDK; it contains no prebuilt binaries.
 
