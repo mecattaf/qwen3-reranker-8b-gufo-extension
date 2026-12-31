@@ -122,7 +122,7 @@ not changed by this capture (they were written first).
   the reax entry (MIT code derived from Gufo, Apache-2.0 weights).
 - Tests that need the model exit 77 (skipped) without it, so the PR check
   needs no weights.
-- Built and tested against Gufo v0.41.0 only; the manifest says
-  `api_version >= 0.3.76`.
+- The manifest declares only an API floor (`>= 0.3.111`), with no upper bound.
+  Quality was measured on Gufo v0.41.0, speed on v0.46.0.
 - The in-tree 0.6B reranker lives in Gufo core; `UPSTREAM.md` gives the exact
   diff in case maintainers prefer the 8B there.
