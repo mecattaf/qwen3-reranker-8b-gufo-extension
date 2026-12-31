@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "qwen3_reranker_8b",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "api_version": ">= 0.3.111",
   "packages": [
     { "nix": "rocmPackages.clr" }
